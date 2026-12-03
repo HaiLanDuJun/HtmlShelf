@@ -120,6 +120,10 @@ body {
   cursor: not-allowed;
 }
 
+.btn-link {
+  text-decoration: none;
+}
+
 .btn-primary {
   background: var(--primary);
   border-color: var(--primary);
