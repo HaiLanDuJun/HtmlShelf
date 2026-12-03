@@ -13,9 +13,9 @@ interface SidebarTreeProps {
   activePreset: ExpandPreset;
   selectedNode: DirectorySelection | null;
   isolatedFolderId: string;
-  onToggleExpand: (nodeKey: string) => void;
+  onRowClick: (selection: DirectorySelection, hasChildren: boolean) => void;
+  onClearSelection: () => void;
   onExpandToDepth: (depth: 0 | 1 | 2 | 3 | 'all') => void;
-  onSelectNode: (selection: DirectorySelection | null) => void;
   onCollapseSidebar: () => void;
 }
 
@@ -33,8 +33,7 @@ interface SubfolderRowProps {
   depthLevel: number;
   expandedKeys: Set<string>;
   selectedNode: DirectorySelection | null;
-  onToggleExpand: (nodeKey: string) => void;
-  onSelectNode: (selection: DirectorySelection) => void;
+  onRowClick: (selection: DirectorySelection, hasChildren: boolean) => void;
 }
 
 function SubfolderRow({
@@ -43,8 +42,7 @@ function SubfolderRow({
   depthLevel,
   expandedKeys,
   selectedNode,
-  onToggleExpand,
-  onSelectNode,
+  onRowClick,
 }: SubfolderRowProps) {
   const nodeKey = makeTreeNodeKey(folderId, node.path);
   const hasChildren = node.folders.length > 0;
@@ -54,33 +52,26 @@ function SubfolderRow({
 
   return (
     <div className="sidebar-node-group">
-      <div
+      <button
+        type="button"
         className={`sidebar-row ${isSelected ? 'active' : ''}`}
         style={{ paddingLeft: `${10 + depthLevel * 14}px` }}
+        aria-expanded={hasChildren ? isExpanded : undefined}
+        title={node.path}
+        onClick={() => onRowClick({ folderId, dirPath: node.path }, hasChildren)}
       >
-        <button
-          type="button"
-          className={`sidebar-chevron-btn ${hasChildren ? '' : 'invisible'}`}
-          aria-label={isExpanded ? `收起 ${node.name}` : `展开 ${node.name}`}
-          tabIndex={hasChildren ? 0 : -1}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasChildren) onToggleExpand(nodeKey);
-          }}
+        <span
+          className={`sidebar-chevron ${hasChildren ? '' : 'invisible'}`}
+          aria-hidden="true"
         >
           {isExpanded ? '▾' : '▸'}
-        </button>
-
-        <button
-          type="button"
-          className="sidebar-label-btn"
-          onClick={() => onSelectNode({ folderId, dirPath: node.path })}
-          title={node.path}
-        >
-          <span className="sidebar-node-name">{node.name}</span>
-          <span className="sidebar-node-count">{node.fileCount}</span>
-        </button>
-      </div>
+        </span>
+        <span className="sidebar-folder-icon" aria-hidden="true">
+          📁
+        </span>
+        <span className="sidebar-node-name">{node.name}</span>
+        <span className="sidebar-node-count">{node.fileCount}</span>
+      </button>
 
       {hasChildren && isExpanded && (
         <div className="sidebar-children">
@@ -92,8 +83,7 @@ function SubfolderRow({
               depthLevel={depthLevel + 1}
               expandedKeys={expandedKeys}
               selectedNode={selectedNode}
-              onToggleExpand={onToggleExpand}
-              onSelectNode={onSelectNode}
+              onRowClick={onRowClick}
             />
           ))}
         </div>
@@ -108,9 +98,9 @@ export function SidebarTree({
   activePreset,
   selectedNode,
   isolatedFolderId,
-  onToggleExpand,
+  onRowClick,
+  onClearSelection,
   onExpandToDepth,
-  onSelectNode,
   onCollapseSidebar,
 }: SidebarTreeProps) {
   return (
@@ -122,7 +112,7 @@ export function SidebarTree({
             <button
               type="button"
               className="sidebar-text-btn"
-              onClick={() => onSelectNode(null)}
+              onClick={onClearSelection}
               title="查看当前隔离范围全部文件"
             >
               全部
@@ -168,40 +158,28 @@ export function SidebarTree({
 
             return (
               <div key={tree.folderId} className="sidebar-root-group">
-                <div
+                <button
+                  type="button"
                   className={`sidebar-row sidebar-root-row ${isRootSelected ? 'active' : ''}`}
                   style={{ paddingLeft: '8px' }}
+                  aria-expanded={hasSubfolders ? isExpanded : undefined}
+                  title={`${tree.folderName}（点击选中并展开/收起）`}
+                  onClick={() =>
+                    onRowClick({ folderId: tree.folderId, dirPath: '' }, hasSubfolders)
+                  }
                 >
-                  <button
-                    type="button"
-                    className={`sidebar-chevron-btn ${hasSubfolders ? '' : 'invisible'}`}
-                    aria-label={
-                      isExpanded ? `收起 ${tree.folderName}` : `展开 ${tree.folderName}`
-                    }
-                    tabIndex={hasSubfolders ? 0 : -1}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (hasSubfolders) onToggleExpand(tree.nodeKey);
-                    }}
+                  <span
+                    className={`sidebar-chevron ${hasSubfolders ? '' : 'invisible'}`}
+                    aria-hidden="true"
                   >
                     {isExpanded ? '▾' : '▸'}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="sidebar-label-btn"
-                    onClick={() =>
-                      onSelectNode({ folderId: tree.folderId, dirPath: '' })
-                    }
-                    title={`${tree.folderName}（点击显示此文件夹全部文件）`}
-                  >
-                    <span className="sidebar-root-badge" aria-hidden="true">
-                      根
-                    </span>
-                    <span className="sidebar-node-name">{tree.folderName}</span>
-                    <span className="sidebar-node-count">{tree.fileCount}</span>
-                  </button>
-                </div>
+                  </span>
+                  <span className="sidebar-root-badge" aria-hidden="true">
+                    根
+                  </span>
+                  <span className="sidebar-node-name">{tree.folderName}</span>
+                  <span className="sidebar-node-count">{tree.fileCount}</span>
+                </button>
 
                 {hasSubfolders && isExpanded && (
                   <div className="sidebar-children">
@@ -213,8 +191,7 @@ export function SidebarTree({
                         depthLevel={1}
                         expandedKeys={expandedKeys}
                         selectedNode={selectedNode}
-                        onToggleExpand={onToggleExpand}
-                        onSelectNode={onSelectNode}
+                        onRowClick={onRowClick}
                       />
                     ))}
                   </div>

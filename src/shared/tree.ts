@@ -296,3 +296,42 @@ export function searchItemsInScope(
 
   return sortIndexedItems(matched, sortMode);
 }
+
+export interface TreeNodeClickResult {
+  selectedNode: DirectorySelection;
+  expandedKeys: Set<string>;
+  expandToggled: boolean;
+}
+
+/**
+ * Whole-row click handler for the sidebar directory tree:
+ * always selects the clicked folder (root or subfolder) and, when it has
+ * child folders, toggles its expanded/collapsed state in `expandedKeys`.
+ */
+export function handleTreeRowClick(
+  expandedKeys: Set<string>,
+  selection: DirectorySelection,
+  hasChildren: boolean
+): TreeNodeClickResult {
+  const nextExpanded = new Set(expandedKeys);
+  if (!hasChildren) {
+    return {
+      selectedNode: selection,
+      expandedKeys: nextExpanded,
+      expandToggled: false,
+    };
+  }
+
+  const key = makeTreeNodeKey(selection.folderId, selection.dirPath);
+  if (nextExpanded.has(key)) {
+    nextExpanded.delete(key);
+  } else {
+    nextExpanded.add(key);
+  }
+
+  return {
+    selectedNode: selection,
+    expandedKeys: nextExpanded,
+    expandToggled: true,
+  };
+}

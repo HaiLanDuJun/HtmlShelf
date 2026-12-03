@@ -24,6 +24,7 @@ import {
   buildFolderGroupedTrees,
   filterFilesByDirectory,
   getGroupedExpandedKeysForDepth,
+  handleTreeRowClick,
   searchItemsInScope,
   type DirectorySelection,
 } from '../shared/tree';
@@ -362,14 +363,16 @@ export default function App() {
     void handleUpdateSettings({ isolatedFolderId: folderId });
   };
 
-  const handleToggleTreeExpand = (nodeKey: string) => {
-    setExpandPreset('custom');
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(nodeKey)) next.delete(nodeKey);
-      else next.add(nodeKey);
-      return next;
-    });
+  const handleSidebarRowClick = (
+    selection: DirectorySelection,
+    hasChildren: boolean
+  ) => {
+    const result = handleTreeRowClick(expandedKeys, selection, hasChildren);
+    setSelectedNode(result.selectedNode);
+    if (result.expandToggled) {
+      setExpandPreset('custom');
+      setExpandedKeys(result.expandedKeys);
+    }
   };
 
   const handleExpandToDepth = (depth: 0 | 1 | 2 | 3 | 'all') => {
@@ -525,9 +528,9 @@ export default function App() {
                 activePreset={expandPreset}
                 selectedNode={selectedNode}
                 isolatedFolderId={isolatedFolderId}
-                onToggleExpand={handleToggleTreeExpand}
+                onRowClick={handleSidebarRowClick}
+                onClearSelection={() => setSelectedNode(null)}
                 onExpandToDepth={handleExpandToDepth}
-                onSelectNode={setSelectedNode}
                 onCollapseSidebar={() =>
                   void handleUpdateSettings({ sidebarCollapsed: true })
                 }
