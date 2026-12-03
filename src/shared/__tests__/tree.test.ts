@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDirectoryTree,
+  buildFolderGroupedTrees,
   collectAllFolderPaths,
+  filterFilesByDirectory,
   flattenTreeFiles,
   getExpandedPathsForDepth,
+  getGroupedExpandedKeysForDepth,
+  searchItemsInScope,
 } from '../tree';
 import type { IndexedHtmlItem } from '../types';
 
@@ -155,5 +159,179 @@ describe('directory tree builder and expand helpers', () => {
       'docs/specs/v1/auth.html',
       'docs-archive/2025/legacy.html',
     ]);
+  });
+});
+
+describe('folder-grouped tree, directory filter, and isolation search', () => {
+  const folders = [
+    { id: 'f1', name: 'ProjectAlpha' },
+    { id: 'f2', name: 'ProjectBeta' },
+    { id: 'f3', name: 'EmptyRootOnly' },
+  ];
+
+  const multiFolderItems: IndexedHtmlItem[] = [
+    makeItem('index.html', {
+      id: 'f1::index.html',
+      folderId: 'f1',
+      folderName: 'ProjectAlpha',
+      title: 'Alpha Home',
+      headingsText: 'Overview Architecture',
+      lastModified: 100,
+    }),
+    makeItem('docs/guide.html', {
+      id: 'f1::docs/guide.html',
+      folderId: 'f1',
+      folderName: 'ProjectAlpha',
+      title: 'Alpha Guide',
+      headingsText: 'Setup Auth',
+      lastModified: 300,
+    }),
+    makeItem('docs/specs/v1/api.html', {
+      id: 'f1::docs/specs/v1/api.html',
+      folderId: 'f1',
+      folderName: 'ProjectAlpha',
+      title: 'Alpha API Spec',
+      headingsText: 'Endpoints Tokens',
+      lastModified: 400,
+    }),
+    makeItem('docs-archive/old.html', {
+      id: 'f1::docs-archive/old.html',
+      folderId: 'f1',
+      folderName: 'ProjectAlpha',
+      title: 'Old Doc',
+      headingsText: 'Legacy',
+      lastModified: 50,
+    }),
+    // Second folder also has a "docs/" folder to verify namespace isolation
+    makeItem('docs/report.html', {
+      id: 'f2::docs/report.html',
+      folderId: 'f2',
+      folderName: 'ProjectBeta',
+      title: 'Beta Quarterly Report',
+      headingsText: 'Revenue Auth Metrics',
+      lastModified: 500,
+    }),
+    makeItem('standalone.html', {
+      id: 'f3::standalone.html',
+      folderId: 'f3',
+      folderName: 'EmptyRootOnly',
+      title: 'Standalone Note',
+      headingsText: 'Memo',
+      lastModified: 200,
+    }),
+  ];
+
+  it('groups items by authorized folder with isolated tree keys and depth expansion', () => {
+    const grouped = buildFolderGroupedTrees(folders, multiFolderItems, 'modified-desc');
+
+    expect(grouped).toHaveLength(3);
+    expect(grouped.map((g) => [g.folderName, g.fileCount])).toEqual([
+      ['ProjectAlpha', 4],
+      ['ProjectBeta', 1],
+      ['EmptyRootOnly', 1],
+    ]);
+
+    expect(grouped[0].nodeKey).toBe('f1::');
+    expect(grouped[0].root.files.map((f) => f.fileName)).toEqual(['index.html']);
+    expect(grouped[0].root.folders.map((f) => f.name)).toEqual([
+      'docs',
+      'docs-archive',
+    ]);
+    expect(grouped[1].root.folders.map((f) => f.name)).toEqual(['docs']);
+    expect(grouped[2].root.folders).toEqual([]);
+
+    // Depth 0: collapse all
+    expect(Array.from(getGroupedExpandedKeysForDepth(grouped, 0))).toEqual([]);
+
+    // Depth 1: expand authorized roots so level-1 subfolders appear
+    expect(Array.from(getGroupedExpandedKeysForDepth(grouped, 1)).sort()).toEqual([
+      'f1::',
+      'f2::',
+      'f3::',
+    ]);
+
+    // Depth 2: expand roots + level-1 subfolders (docs, docs-archive)
+    expect(Array.from(getGroupedExpandedKeysForDepth(grouped, 2)).sort()).toEqual([
+      'f1::',
+      'f1::docs',
+      'f1::docs-archive',
+      'f2::',
+      'f2::docs',
+      'f3::',
+    ]);
+
+    // Depth 3: expand down to level-2 subfolders (docs/specs)
+    expect(Array.from(getGroupedExpandedKeysForDepth(grouped, 3)).sort()).toEqual([
+      'f1::',
+      'f1::docs',
+      'f1::docs-archive',
+      'f1::docs/specs',
+      'f2::',
+      'f2::docs',
+      'f3::',
+    ]);
+  });
+
+  it('filters files by selected directory and respects includeSubfolders toggle', () => {
+    // Null selection -> all files sorted
+    const all = filterFilesByDirectory(multiFolderItems, null, false, 'modified-desc');
+    expect(all).toHaveLength(6);
+
+    // Root selection (dirPath: "") -> all files in that authorized folder regardless of includeSubfolders
+    const rootAll = filterFilesByDirectory(
+      multiFolderItems,
+      { folderId: 'f1', dirPath: '' },
+      false,
+      'title-asc'
+    );
+    expect(rootAll.map((f) => f.relativePath)).toEqual([
+      'docs/specs/v1/api.html',
+      'docs/guide.html',
+      'index.html',
+      'docs-archive/old.html',
+    ]);
+
+    // Subfolder with includeSubfolders = true (excludes same-prefix docs-archive)
+    const docsRecursive = filterFilesByDirectory(
+      multiFolderItems,
+      { folderId: 'f1', dirPath: 'docs' },
+      true,
+      'modified-desc'
+    );
+    expect(docsRecursive.map((f) => f.relativePath)).toEqual([
+      'docs/specs/v1/api.html',
+      'docs/guide.html',
+    ]);
+
+    // Subfolder with includeSubfolders = false -> direct files only
+    const docsDirectOnly = filterFilesByDirectory(
+      multiFolderItems,
+      { folderId: 'f1', dirPath: 'docs' },
+      false,
+      'modified-desc'
+    );
+    expect(docsDirectOnly.map((f) => f.relativePath)).toEqual(['docs/guide.html']);
+  });
+
+  it('searches strictly within active isolation scope', () => {
+    // Scope: all folders -> matches "Auth" in both f1 and f2
+    const allHits = searchItemsInScope(multiFolderItems, 'all', 'auth', 'modified-desc');
+    expect(allHits.map((f) => f.id)).toEqual([
+      'f2::docs/report.html',
+      'f1::docs/guide.html',
+    ]);
+
+    // Scope: isolated to f1 -> excludes f2 hit
+    const f1Hits = searchItemsInScope(multiFolderItems, 'f1', 'auth', 'modified-desc');
+    expect(f1Hits.map((f) => f.id)).toEqual(['f1::docs/guide.html']);
+
+    // Scope: isolated to f2 with title query
+    const f2Hits = searchItemsInScope(
+      multiFolderItems,
+      'f2',
+      'quarterly',
+      'modified-desc'
+    );
+    expect(f2Hits.map((f) => f.id)).toEqual(['f2::docs/report.html']);
   });
 });
