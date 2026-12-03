@@ -7,6 +7,7 @@ import {
   flattenTreeFiles,
   getExpandedPathsForDepth,
   getGroupedExpandedKeysForDepth,
+  handleTreeRowClick,
   searchItemsInScope,
 } from '../tree';
 import type { IndexedHtmlItem } from '../types';
@@ -333,5 +334,49 @@ describe('folder-grouped tree, directory filter, and isolation search', () => {
       'modified-desc'
     );
     expect(f2Hits.map((f) => f.id)).toEqual(['f2::docs/report.html']);
+  });
+
+  it('selects folder and toggles expand/collapse on whole-row click', () => {
+    const initialExpanded = new Set<string>(['f1::']);
+
+    // 1. Click collapsed subfolder with children -> selects & expands
+    const step1 = handleTreeRowClick(
+      initialExpanded,
+      { folderId: 'f1', dirPath: 'docs' },
+      true
+    );
+    expect(step1.selectedNode).toEqual({ folderId: 'f1', dirPath: 'docs' });
+    expect(step1.expandToggled).toBe(true);
+    expect(step1.expandedKeys.has('f1::docs')).toBe(true);
+
+    // 2. Click same expanded subfolder again -> collapses while keeping selection
+    const step2 = handleTreeRowClick(
+      step1.expandedKeys,
+      { folderId: 'f1', dirPath: 'docs' },
+      true
+    );
+    expect(step2.selectedNode).toEqual({ folderId: 'f1', dirPath: 'docs' });
+    expect(step2.expandToggled).toBe(true);
+    expect(step2.expandedKeys.has('f1::docs')).toBe(false);
+
+    // 3. Click authorized root node with children -> selects root & toggles expansion
+    const step3 = handleTreeRowClick(
+      step2.expandedKeys,
+      { folderId: 'f1', dirPath: '' },
+      true
+    );
+    expect(step3.selectedNode).toEqual({ folderId: 'f1', dirPath: '' });
+    expect(step3.expandToggled).toBe(true);
+    expect(step3.expandedKeys.has('f1::')).toBe(false);
+
+    // 4. Click leaf folder without children -> selects without toggling expansion
+    const step4 = handleTreeRowClick(
+      step3.expandedKeys,
+      { folderId: 'f1', dirPath: 'docs/specs/v1' },
+      false
+    );
+    expect(step4.selectedNode).toEqual({ folderId: 'f1', dirPath: 'docs/specs/v1' });
+    expect(step4.expandToggled).toBe(false);
+    expect(Array.from(step4.expandedKeys)).toEqual(Array.from(step3.expandedKeys));
   });
 });
