@@ -32,12 +32,14 @@ import {
 import {
   buildDirectoryTree,
   collectAllFolderPaths,
+  flattenTreeFiles,
   getExpandedPathsForDepth,
   sortIndexedItems,
 } from '../shared/tree';
 import { EmptyState } from './components/EmptyState';
 import { FileCard } from './components/FileCard';
 import { FolderBar, type FolderStatusItem } from './components/FolderBar';
+import { PreviewModal } from './components/PreviewModal';
 import { RecentStrip } from './components/RecentStrip';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { TreeView, type ExpandPreset } from './components/TreeView';
@@ -61,6 +63,7 @@ export default function App() {
   const [expandPreset, setExpandPreset] = useState<ExpandPreset>('all');
   const [userExpandedPaths, setUserExpandedPaths] = useState<Set<string>>(() => new Set());
   const [searchToggledPaths, setSearchToggledPaths] = useState<Set<string>>(() => new Set());
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
 
   const refreshPermissions = useCallback(async (targetFolders: StoredFolder[]) => {
     const map: Record<string, PermissionState> = {};
@@ -253,7 +256,7 @@ export default function App() {
     await runIndexForFolders(folders, items);
   };
 
-  const handleOpenFile = async (item: IndexedHtmlItem) => {
+  const handleOpenInNewTab = async (item: IndexedHtmlItem) => {
     setErrorMessage(null);
     const folder = folders.find((f) => f.id === item.folderId);
     if (!folder) {
@@ -269,6 +272,19 @@ export default function App() {
       setErrorMessage(err instanceof Error ? err.message : '打开文件失败');
     }
   };
+
+  const handleOpenFile = (item: IndexedHtmlItem) => {
+    if (settings.fileClickBehavior === 'new-tab') {
+      void handleOpenInNewTab(item);
+      return;
+    }
+    setErrorMessage(null);
+    setPreviewItemId(item.id);
+  };
+
+  const handleRefreshCurrentPermissions = useCallback(() => {
+    void refreshPermissions(folders);
+  }, [folders, refreshPermissions]);
 
   const handleOpenRecentUrl = async (url: string) => {
     setErrorMessage(null);
@@ -317,6 +333,31 @@ export default function App() {
   const directoryTree = useMemo(() => {
     return buildDirectoryTree(filteredItems, sortMode);
   }, [filteredItems, sortMode]);
+
+  const navigableItems = useMemo(() => {
+    return settings.libraryViewMode === 'tree'
+      ? flattenTreeFiles(directoryTree)
+      : filteredItems;
+  }, [settings.libraryViewMode, directoryTree, filteredItems]);
+
+  const previewIndex = useMemo(() => {
+    if (!previewItemId) return -1;
+    return navigableItems.findIndex((item) => item.id === previewItemId);
+  }, [navigableItems, previewItemId]);
+
+  const handleClosePreview = useCallback(() => {
+    setPreviewItemId(null);
+  }, []);
+
+  const handleNavigatePreview = useCallback(
+    (nextIndex: number) => {
+      const target = navigableItems[nextIndex];
+      if (target) {
+        setPreviewItemId(target.id);
+      }
+    },
+    [navigableItems]
+  );
 
   // Keep userExpandedPaths synced with preset when not customized and not searching
   useEffect(() => {
@@ -552,6 +593,17 @@ export default function App() {
             </div>
           )}
         </>
+      )}
+      {previewIndex >= 0 && (
+        <PreviewModal
+          items={navigableItems}
+          currentIndex={previewIndex}
+          folders={folders}
+          onNavigate={handleNavigatePreview}
+          onOpenInNewTab={(item) => void handleOpenInNewTab(item)}
+          onClose={handleClosePreview}
+          onPermissionChange={handleRefreshCurrentPermissions}
+        />
       )}
     </div>
   );

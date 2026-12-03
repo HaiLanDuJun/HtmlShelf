@@ -162,6 +162,23 @@ export default function App() {
         </label>
 
         <div className="shortcut-row">
+          <span>点击文件卡片时</span>
+          <select
+            className="popup-select"
+            aria-label="点击文件卡片时"
+            value={settings.fileClickBehavior}
+            onChange={(e) =>
+              void handleToggleSetting({
+                fileClickBehavior: e.target.value as Settings['fileClickBehavior'],
+              })
+            }
+          >
+            <option value="modal">弹窗预览</option>
+            <option value="new-tab">新标签打开</option>
+          </select>
+        </div>
+
+        <div className="shortcut-row">
           <span>切换面板显隐快捷键</span>
           <kbd className="kbd">Alt + O</kbd>
         </div>

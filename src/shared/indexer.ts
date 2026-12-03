@@ -84,10 +84,10 @@ export async function indexFolder(folder: StoredFolder): Promise<IndexedHtmlItem
   return results;
 }
 
-export async function openIndexedFile(
+export async function resolveIndexedFile(
   folderHandle: FileSystemDirectoryHandle,
   relativePath: string
-): Promise<void> {
+): Promise<File> {
   let permission = await checkFolderPermission(folderHandle);
   if (permission !== 'granted') {
     permission = await requestFolderPermission(folderHandle);
@@ -108,8 +108,22 @@ export async function openIndexedFile(
 
   const fileName = segments[segments.length - 1];
   const fileHandle = await currentDir.getFileHandle(fileName);
-  const file = await fileHandle.getFile();
-  const objectUrl = URL.createObjectURL(file);
+  return fileHandle.getFile();
+}
+
+export async function createIndexedFileObjectUrl(
+  folderHandle: FileSystemDirectoryHandle,
+  relativePath: string
+): Promise<string> {
+  const file = await resolveIndexedFile(folderHandle, relativePath);
+  return URL.createObjectURL(file);
+}
+
+export async function openIndexedFile(
+  folderHandle: FileSystemDirectoryHandle,
+  relativePath: string
+): Promise<void> {
+  const objectUrl = await createIndexedFileObjectUrl(folderHandle, relativePath);
 
   if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
     await chrome.tabs.create({ url: objectUrl });
