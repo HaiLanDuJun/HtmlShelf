@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>本地文档索引引擎技术架构规格书 v2.4</title>
+    <meta
+      name="description"
+      content="Claude Code 产出的全栈规格文档：涵盖目录扫描、元数据提取、IndexedDB 存储模型、Shadow DOM 注入隔离与性能基准。"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 40px 24px 120px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        color: #1e293b;
+        background: #f8fafc;
+        line-height: 1.75;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: #ffffff;
+        padding: 42px 48px;
+        border-radius: 14px;
+        border: 1px solid #e2e8f0;
+      }
+      h1 { font-size: 28px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+      h2 { font-size: 22px; margin-top: 40px; color: #1e3a8a; }
+      h3 { font-size: 17px; margin-top: 26px; color: #334155; }
+      h4 { font-size: 15px; margin-top: 18px; color: #475569; }
+      pre {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 14px 16px;
+        border-radius: 8px;
+        overflow-x: auto;
+        font-size: 13px;
+      }
+      .callout {
+        background: #eef2ff;
+        border-left: 4px solid #4f46e5;
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin: 18px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>本地文档索引引擎技术架构规格书</h1>
+      <p>本文档用于验收 HtmlShelf 的长文多级大纲生成、滚动高亮、阅读进度条、回到顶部以及打印隐藏功能。</p>
+
+      <div class="callout">
+        提示：在右侧悬浮大纲面板中点击任意章节，应平滑滚动至对应标题；滚动页面时，顶部进度条和当前激活章节应实时更新。
+      </div>
+
+      <h2>1. 背景与设计目标</h2>
+      <p>AI 辅助编程工具在日常开发中频繁产出自包含的 HTML 报告、交互原型与技术规格书。这些产物散落在工程根目录、下载文件夹与临时子目录中，传统文件管理器无法直接呈现标题摘要，且浏览长文档时缺乏章节导航。</p>
+      <h3>1.1 核心痛点拆解</h3>
+      <p>第一，文件命名往往带有随机时间戳或模糊前缀，仅靠文件名很难回忆起文档主题。第二，AI 生成的单文件 HTML 往往长达数千字，浏览器默认不提供右侧目录大纲。第三，跨目录查找特定主题的方案文档需要反复打开多个文件确认。</p>
+      <h4>1.1.1 非目标边界声明</h4>
+      <p>本系统刻意不做云端同步、不做正全文倒排索引、不做自定义 HTML 渲染器。所有渲染能力完全交由浏览器原生引擎承担，插件只负责元数据索引与外层大纲辅助。</p>
+      <h4>1.1.2 隐私与离线保证</h4>
+      <p>任何读取到的目录句柄、HTML 元数据与访问记录均严格保存在浏览器本地（IndexedDB 与 chrome.storage.local），不发起任何外网请求。</p>
+
+      <h2>2. 总体分层架构</h2>
+      <p>整体架构划分为三层：浏览器扩展外壳层（Manifest V3）、Shadow DOM 内容注入层、以及本地持久化与索引层。</p>
+      <h3>2.1 内容脚本注入层</h3>
+      <p>内容脚本仅匹配 file:///*.html 与 file:///*.htm，采用原生 TypeScript 编写，最终打包为独立的 IIFE 产物，确保在本地文件协议下零依赖加载。</p>
+      <h4>2.1.1 Shadow DOM 样式隔离策略</h4>
+      <p>宿主节点挂载于 document.documentElement 下，避免触发页面 body 的子元素选择器。所有样式通过 CSS 字符串内联注入 ShadowRoot，并通过 :host { all: initial } 重置继承属性。</p>
+      <h4>2.1.2 零侵入 DOM 扫描原则</h4>
+      <p>扫描 h1–h4 标题时直接持有 HTMLElement 引用，不向宿主标题写入 id 或 data-* 属性，保证页面原有脚本与样式逻辑完全不受影响。</p>
+
+      <h3>2.2 本地文件系统索引层</h3>
+      <p>借助浏览器的 File System Access API（showDirectoryPicker），用户可按需授权一个或多个本地目录，句柄通过 idb-keyval 持久化至 IndexedDB。</p>
+      <h4>2.2.1 权限失效检测与显式引导</h4>
+      <p>浏览器重启后句柄读取权限可能回退为 prompt 状态。库界面初始化时主动调用 queryPermission，一旦失效即在文件夹卡片显示「重新授权」按钮，避免静默失败。</p>
+      <h4>2.2.2 过滤规则与安全约束</h4>
+      <p>递归遍历时自动跳过 node_modules 及以点号开头的隐藏目录（如 .git、.vscode）。读取过程全程只读，绝不执行 write 操作。</p>
+
+      <h2>3. 元数据提取规范</h2>
+      <p>读取每个 HTML 文件文本后，通过 DOMParser 在沙箱文档树中提取字段，不触发任何内联脚本执行。</p>
+      <h3>3.1 标题与摘要回退策略</h3>
+      <p>优先读取 &lt;title&gt; 标签文本；若为空，则自动回退到文档中首个非空 &lt;h1&gt; 文本；若仍为空，则回退为文件名。</p>
+      <pre>interface ExtractedHtmlMetadata {
+  title: string;
+  titleTag: string;
+  firstH1: string;
+  description: string;
+  headings: string[];
+  headingsText: string;
+}</pre>
+      <h3>3.2 搜索索引拼接规则</h3>
+      <p>仅收集 h1、h2、h3 三级标题并拼接为 headingsText，供库界面实时过滤；正文段落不写入 IndexedDB，控制存储占用。</p>
+
+      <h2>4. 快捷键与打印行为</h2>
+      <p>在任意本地 HTML 页面中按下 Alt+O 可快速切换大纲面板显隐，方便在截图或专注阅读时腾出右侧视口空间。</p>
+      <h3>4.1 打印媒体查询适配</h3>
+      <p>通过 @media print { :host { display: none !important; } } 与 beforeprint 事件双重保障，导出 PDF 或打印网页时绝不会遮挡正文内容。</p>
+
+      <h2>5. 验收里程碑与性能指标</h2>
+      <p>单目录 500 个 HTML 文件全量索引应在 3 秒内完成；内容脚本注入首屏耗时控制在 20ms 以内，滚动高亮借助 requestAnimationFrame 节流以保持 60fps 流畅度。</p>
+      <h3>5.1 后续演进建议</h3>
+      <p>未来可在保持纯本地原则的前提下，增加按文件夹标签颜色分类或导出书架目录清单（Markdown/JSON）的能力。</p>
+    </main>
+  </body>
+</html>

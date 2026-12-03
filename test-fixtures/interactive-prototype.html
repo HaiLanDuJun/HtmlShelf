@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Deliberately no <title> to test fallback to first <h1> during indexing -->
+    <meta
+      name="description"
+      content="带标签页切换、状态筛选、点赞计数器与弹窗交互的本地原型，用于验证 Shadow DOM 隔离与脚本无干扰。"
+    />
+    <style>
+      /* Intentionally aggressive global styles to test Shadow DOM CSS isolation */
+      * { box-sizing: border-box; }
+      button {
+        background: #0f172a;
+        color: #f8fafc;
+        border: 2px solid #f59e0b;
+        border-radius: 0;
+        padding: 8px 14px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      ul { list-style: square; padding-left: 24px; }
+      body {
+        margin: 0;
+        padding: 36px 24px 80px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      .app {
+        max-width: 820px;
+        margin: 0 auto;
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 14px;
+        padding: 32px;
+      }
+      .tabs {
+        display: flex;
+        gap: 8px;
+        margin: 18px 0;
+      }
+      .tab-btn {
+        border-color: #475569;
+        border-radius: 8px;
+        background: #0f172a;
+      }
+      .tab-btn.active {
+        background: #4f46e5;
+        border-color: #818cf8;
+      }
+      .panel {
+        background: #0f172a;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 18px;
+        margin-bottom: 20px;
+      }
+      .hidden { display: none; }
+      .action-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #334155;
+        font-size: 12.5px;
+      }
+      dialog {
+        background: #1e293b;
+        color: #f8fafc;
+        border: 1px solid #6366f1;
+        border-radius: 12px;
+        padding: 24px;
+        max-width: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <h1>任务看板交互原型（暗色主题隔离测试）</h1>
+      <p>本页面故意设置了全局 button / ul 样式和暗色背景，用于验证 HtmlShelf 大纲面板的 Shadow DOM 样式隔离效果。</p>
+
+      <h2>1. 视图切换区</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="board">待办清单</button>
+        <button type="button" class="tab-btn" data-tab="metrics">实时计数</button>
+        <button type="button" class="tab-btn" data-tab="modal">弹窗验证</button>
+      </div>
+
+      <section id="tab-board" class="panel">
+        <h3>当前迭代任务</h3>
+        <div class="action-row" style="margin-bottom: 12px;">
+          <button type="button" data-filter="all">全部</button>
+          <button type="button" data-filter="todo">待处理</button>
+          <button type="button" data-filter="done">已完成</button>
+        </div>
+        <ul id="task-list">
+          <li data-status="done">Shadow DOM 隔离大纲样式</li>
+          <li data-status="todo">验证 Alt+O 快捷键切换显隐</li>
+          <li data-status="todo">测试库界面搜索与重新授权</li>
+        </ul>
+      </section>
+
+      <section id="tab-metrics" class="panel hidden">
+        <h3>交互状态计数器</h3>
+        <div class="action-row">
+          <button type="button" id="inc-btn">+1 点赞</button>
+          <button type="button" id="reset-btn">归零</button>
+          <span class="pill">当前计数：<strong id="count-val">0</strong></span>
+        </div>
+      </section>
+
+      <section id="tab-modal" class="panel hidden">
+        <h3>原生 Dialog 弹窗测试</h3>
+        <button type="button" id="open-dialog-btn">打开确认弹窗</button>
+      </section>
+
+      <h2>2. 验收注意事项</h2>
+      <p>点击上方标签页、筛选按钮与计数器，确认页面自身交互完全正常，且大纲面板的按钮样式未被本页面的黄色边框 button 样式污染。</p>
+    </div>
+
+    <dialog id="proto-dialog">
+      <h3>原型确认框</h3>
+      <p>交互事件正常触发，插件未干扰页面脚本执行。</p>
+      <button type="button" id="close-dialog-btn">关闭弹窗</button>
+    </dialog>
+
+    <script>
+      const tabButtons = document.querySelectorAll('.tab-btn');
+      const panels = {
+        board: document.getElementById('tab-board'),
+        metrics: document.getElementById('tab-metrics'),
+        modal: document.getElementById('tab-modal'),
+      };
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          tabButtons.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const key = btn.dataset.tab;
+          Object.entries(panels).forEach(([k, el]) => {
+            el.classList.toggle('hidden', k !== key);
+          });
+        });
+      });
+
+      document.querySelectorAll('[data-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const filter = btn.dataset.filter;
+          document.querySelectorAll('#task-list li').forEach((li) => {
+            const match = filter === 'all' || li.dataset.status === filter;
+            li.style.display = match ? '' : 'none';
+          });
+        });
+      });
+
+      let count = 0;
+      const countEl = document.getElementById('count-val');
+      document.getElementById('inc-btn').addEventListener('click', () => {
+        count += 1;
+        countEl.textContent = String(count);
+      });
+      document.getElementById('reset-btn').addEventListener('click', () => {
+        count = 0;
+        countEl.textContent = '0';
+      });
+
+      const dialog = document.getElementById('proto-dialog');
+      document.getElementById('open-dialog-btn').addEventListener('click', () => {
+        dialog.showModal();
+      });
+      document.getElementById('close-dialog-btn').addEventListener('click', () => {
+        dialog.close();
+      });
+    </script>
+  </body>
+</html>
