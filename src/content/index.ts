@@ -42,8 +42,9 @@ async function bootstrap(): Promise<void> {
   });
 
   const settings = await getSettings();
+  let currentLang = settings.language;
   if (settings.autoInjectOutline) {
-    controller.mount(settings.defaultExpanded);
+    controller.mount(settings.defaultExpanded, currentLang);
   }
 
   // Alt+O toggles panel visibility (mounts expanded if auto-inject was off)
@@ -60,7 +61,7 @@ async function bootstrap(): Promise<void> {
     event.preventDefault();
 
     if (!controller.isMounted()) {
-      controller.mount(true);
+      controller.mount(true, currentLang);
     } else {
       controller.toggleVisibility();
     }
@@ -73,11 +74,17 @@ async function bootstrap(): Promise<void> {
       const change = changes[STORAGE_KEYS.SETTINGS];
       if (!change?.newValue) return;
       const next = change.newValue as Partial<Settings>;
+
+      if (next.language) {
+        currentLang = next.language;
+        controller.setLanguage(next.language);
+      }
+
       if (next.autoInjectOutline === false && controller.isMounted()) {
         controller.setVisible(false);
       } else if (next.autoInjectOutline === true) {
         if (!controller.isMounted()) {
-          controller.mount(next.defaultExpanded ?? true);
+          controller.mount(next.defaultExpanded ?? true, currentLang);
         } else {
           controller.setVisible(true);
         }

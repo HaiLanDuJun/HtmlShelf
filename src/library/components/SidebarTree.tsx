@@ -1,3 +1,4 @@
+import { createTranslator, type Language, type MessageKey } from '../../shared/i18n';
 import {
   makeTreeNodeKey,
   type AuthorizedFolderTree,
@@ -13,18 +14,23 @@ interface SidebarTreeProps {
   activePreset: ExpandPreset;
   selectedNode: DirectorySelection | null;
   isolatedFolderId: string;
+  language: Language;
   onRowClick: (selection: DirectorySelection, hasChildren: boolean) => void;
   onClearSelection: () => void;
   onExpandToDepth: (depth: 0 | 1 | 2 | 3 | 'all') => void;
   onCollapseSidebar: () => void;
 }
 
-const DEPTH_CONTROLS: { label: string; title: string; value: 1 | 2 | 3 | 'all' | 0 }[] = [
-  { label: '1层', title: '展开到第 1 层', value: 1 },
-  { label: '2层', title: '展开到第 2 层', value: 2 },
-  { label: '3层', title: '展开到第 3 层', value: 3 },
-  { label: '全展', title: '全部展开', value: 'all' },
-  { label: '全收', title: '全部收起', value: 0 },
+const DEPTH_CONTROLS: {
+  labelKey: MessageKey;
+  titleKey: MessageKey;
+  value: 1 | 2 | 3 | 'all' | 0;
+}[] = [
+  { labelKey: 'library.depth1', titleKey: 'library.depth1Title', value: 1 },
+  { labelKey: 'library.depth2', titleKey: 'library.depth2Title', value: 2 },
+  { labelKey: 'library.depth3', titleKey: 'library.depth3Title', value: 3 },
+  { labelKey: 'library.depthAll', titleKey: 'library.depthAllTitle', value: 'all' },
+  { labelKey: 'library.depthNone', titleKey: 'library.depthNoneTitle', value: 0 },
 ];
 
 interface SubfolderRowProps {
@@ -98,55 +104,58 @@ export function SidebarTree({
   activePreset,
   selectedNode,
   isolatedFolderId,
+  language,
   onRowClick,
   onClearSelection,
   onExpandToDepth,
   onCollapseSidebar,
 }: SidebarTreeProps) {
+  const tr = createTranslator(language);
+
   return (
-    <aside className="sidebar-pane" aria-label="目录树导航">
+    <aside className="sidebar-pane" aria-label={tr('library.sidebarAria')}>
       <div className="sidebar-header">
-        <span className="sidebar-title">目录导航</span>
+        <span className="sidebar-title">{tr('library.sidebarTitle')}</span>
         <div className="sidebar-header-actions">
           {isolatedFolderId === 'all' && selectedNode !== null && (
             <button
               type="button"
               className="sidebar-text-btn"
               onClick={onClearSelection}
-              title="查看当前隔离范围全部文件"
+              title={tr('library.sidebarAllTitle')}
             >
-              全部
+              {tr('library.sidebarAllBtn')}
             </button>
           )}
           <button
             type="button"
             className="sidebar-collapse-btn"
             onClick={onCollapseSidebar}
-            title="收起目录树栏"
-            aria-label="收起目录树栏"
+            title={tr('library.sidebarCollapseTitle')}
+            aria-label={tr('library.sidebarCollapseTitle')}
           >
             «
           </button>
         </div>
       </div>
 
-      <div className="sidebar-depth-bar" role="group" aria-label="树展开层级控制">
+      <div className="sidebar-depth-bar" role="group" aria-label={tr('library.depthGroupAria')}>
         {DEPTH_CONTROLS.map((ctrl) => (
           <button
             key={String(ctrl.value)}
             type="button"
             className={`sidebar-depth-btn ${activePreset === ctrl.value ? 'active' : ''}`}
-            title={ctrl.title}
+            title={tr(ctrl.titleKey)}
             onClick={() => onExpandToDepth(ctrl.value)}
           >
-            {ctrl.label}
+            {tr(ctrl.labelKey)}
           </button>
         ))}
       </div>
 
       <div className="sidebar-scroll">
         {trees.length === 0 ? (
-          <div className="sidebar-empty">暂无目录</div>
+          <div className="sidebar-empty">{tr('library.sidebarEmpty')}</div>
         ) : (
           trees.map((tree) => {
             const hasSubfolders = tree.root.folders.length > 0;
@@ -163,7 +172,7 @@ export function SidebarTree({
                   className={`sidebar-row sidebar-root-row ${isRootSelected ? 'active' : ''}`}
                   style={{ paddingLeft: '8px' }}
                   aria-expanded={hasSubfolders ? isExpanded : undefined}
-                  title={`${tree.folderName}（点击选中并展开/收起）`}
+                  title={tr('library.rootTitle', { name: tree.folderName })}
                   onClick={() =>
                     onRowClick({ folderId: tree.folderId, dirPath: '' }, hasSubfolders)
                   }
@@ -175,7 +184,7 @@ export function SidebarTree({
                     {isExpanded ? '▾' : '▸'}
                   </span>
                   <span className="sidebar-root-badge" aria-hidden="true">
-                    根
+                    {tr('library.rootBadge')}
                   </span>
                   <span className="sidebar-node-name">{tree.folderName}</span>
                   <span className="sidebar-node-count">{tree.fileCount}</span>

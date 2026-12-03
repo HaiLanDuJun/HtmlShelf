@@ -1,12 +1,14 @@
 import { formatDateTime, formatFileSize } from '../../shared/format';
+import { t, type Language } from '../../shared/i18n';
 import type { IndexedHtmlItem } from '../../shared/types';
 
 interface FileCardProps {
   item: IndexedHtmlItem;
+  language: Language;
   onOpen: (item: IndexedHtmlItem) => void;
 }
 
-export function FileCard({ item, onOpen }: FileCardProps) {
+export function FileCard({ item, language, onOpen }: FileCardProps) {
   const summary = item.description || item.headingsText;
 
   return (
@@ -14,7 +16,7 @@ export function FileCard({ item, onOpen }: FileCardProps) {
       type="button"
       className="file-card"
       onClick={() => onOpen(item)}
-      title={`点击打开 ${item.relativePath}`}
+      title={t(language, 'library.cardOpenTitle', { path: item.relativePath })}
     >
       <div className="file-card-top">
         <h3 className="file-card-title">{item.title}</h3>
@@ -22,7 +24,7 @@ export function FileCard({ item, onOpen }: FileCardProps) {
       </div>
 
       <p className={`file-card-desc ${summary ? '' : 'file-card-desc-muted'}`}>
-        {summary || '暂无 meta 描述或章节标题'}
+        {summary || t(language, 'library.cardNoDesc')}
       </p>
 
       <div className="file-card-path" title={item.relativePath}>
@@ -30,8 +32,8 @@ export function FileCard({ item, onOpen }: FileCardProps) {
       </div>
 
       <div className="file-card-footer">
-        <span>{formatDateTime(item.lastModified)}</span>
-        <span>{formatFileSize(item.size)}</span>
+        <span>{formatDateTime(item.lastModified, language)}</span>
+        <span>{formatFileSize(item.size, language)}</span>
       </div>
     </button>
   );

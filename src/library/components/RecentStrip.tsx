@@ -1,23 +1,29 @@
 import { formatRelativeTime } from '../../shared/format';
+import { createTranslator, type Language } from '../../shared/i18n';
 import type { RecentItem } from '../../shared/types';
 
 interface RecentStripProps {
   items: RecentItem[];
+  language: Language;
   onOpenUrl: (url: string) => void;
 }
 
-export function RecentStrip({ items, onOpenUrl }: RecentStripProps) {
+export function RecentStrip({ items, language, onOpenUrl }: RecentStripProps) {
   const topTen = items.slice(0, 10);
 
   if (topTen.length === 0) {
     return null;
   }
 
+  const tr = createTranslator(language);
+
   return (
-    <section className="recent-strip" aria-label="最近打开的本地 HTML">
+    <section className="recent-strip" aria-label={tr('library.recentAria')}>
       <div className="recent-strip-header">
-        <span className="recent-strip-title">最近打开（最近 {topTen.length} 条）</span>
-        <span className="recent-strip-hint">点击直接在新标签页打开</span>
+        <span className="recent-strip-title">
+          {tr('library.recentTitle', { count: topTen.length })}
+        </span>
+        <span className="recent-strip-hint">{tr('library.recentHint')}</span>
       </div>
       <div className="recent-chips">
         {topTen.map((item) => (
@@ -29,7 +35,9 @@ export function RecentStrip({ items, onOpenUrl }: RecentStripProps) {
             onClick={() => onOpenUrl(item.url)}
           >
             <span className="recent-chip-title">{item.title}</span>
-            <span className="recent-chip-meta">{formatRelativeTime(item.openedAt)}</span>
+            <span className="recent-chip-meta">
+              {formatRelativeTime(item.openedAt, language)}
+            </span>
           </button>
         ))}
       </div>

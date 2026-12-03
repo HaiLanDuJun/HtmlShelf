@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatFileSize } from '../../shared/format';
+import { createTranslator, type Language } from '../../shared/i18n';
 import { createIndexedFileObjectUrl } from '../../shared/indexer';
 import type { IndexedHtmlItem, StoredFolder } from '../../shared/types';
 
@@ -7,6 +8,7 @@ interface PreviewModalProps {
   items: IndexedHtmlItem[];
   currentIndex: number;
   folders: StoredFolder[];
+  language: Language;
   onNavigate: (nextIndex: number) => void;
   onOpenInNewTab: (item: IndexedHtmlItem) => void;
   onClose: () => void;
@@ -17,6 +19,7 @@ export function PreviewModal({
   items,
   currentIndex,
   folders,
+  language,
   onNavigate,
   onOpenInNewTab,
   onClose,
@@ -28,6 +31,7 @@ export function PreviewModal({
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
+  const tr = createTranslator(language);
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < items.length - 1;
 
@@ -87,11 +91,11 @@ export function PreviewModal({
     const folder = folders.find((f) => f.id === item.folderId);
     if (!folder) {
       setLoading(false);
-      setError(`找不到所属文件夹「${item.folderName}」，请重新添加该文件夹。`);
+      setError(tr('error.folderNotFound', { name: item.folderName }));
       return;
     }
 
-    createIndexedFileObjectUrl(folder.handle, item.relativePath)
+    createIndexedFileObjectUrl(folder.handle, item.relativePath, language)
       .then((url) => {
         if (cancelled) {
           URL.revokeObjectURL(url);
@@ -105,7 +109,9 @@ export function PreviewModal({
       .catch((err) => {
         if (cancelled) return;
         setLoading(false);
-        setError(err instanceof Error ? err.message : '加载预览内容失败');
+        setError(
+          err instanceof Error ? err.message : tr('error.previewLoadFailed')
+        );
         onPermissionChange();
       });
 
@@ -115,7 +121,7 @@ export function PreviewModal({
         URL.revokeObjectURL(activeUrl);
       }
     };
-  }, [item, folders, onPermissionChange]);
+  }, [item, folders, language, onPermissionChange]);
 
   if (!item) return null;
 
@@ -151,7 +157,9 @@ export function PreviewModal({
               <span className="preview-path" title={item.relativePath}>
                 {item.relativePath}
               </span>
-              <span className="preview-size">{formatFileSize(item.size)}</span>
+              <span className="preview-size">
+                {formatFileSize(item.size, language)}
+              </span>
             </div>
           </div>
 
@@ -161,43 +169,43 @@ export function PreviewModal({
               className="btn btn-sm"
               disabled={!hasPrev}
               onClick={() => onNavigate(currentIndex - 1)}
-              title="上一份 (←)"
+              title={tr('library.previewPrevTitle')}
             >
-              ← 上一份
+              {tr('library.previewPrev')}
             </button>
             <button
               type="button"
               className="btn btn-sm"
               disabled={!hasNext}
               onClick={() => onNavigate(currentIndex + 1)}
-              title="下一份 (→)"
+              title={tr('library.previewNextTitle')}
             >
-              下一份 →
+              {tr('library.previewNext')}
             </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => onOpenInNewTab(item)}
             >
-              在新标签打开
+              {tr('library.previewNewTab')}
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={onClose}
-              title="关闭 (Esc)"
+              title={tr('library.previewCloseTitle')}
             >
-              关闭
+              {tr('common.close')}
             </button>
           </div>
         </div>
 
         <div className="preview-sandbox-hint">
-          预览为沙箱模式，显示异常时请用『在新标签打开』
+          {tr('library.previewSandboxHint')}
         </div>
 
         <div className="preview-body">
-          {loading && <div className="preview-state">正在加载预览…</div>}
+          {loading && <div className="preview-state">{tr('library.previewLoading')}</div>}
           {!loading && error && (
             <div className="preview-state preview-state-error">
               <p>{error}</p>
@@ -206,7 +214,7 @@ export function PreviewModal({
                 className="btn btn-primary btn-sm"
                 onClick={() => onOpenInNewTab(item)}
               >
-                尝试在新标签打开
+                {tr('library.previewRetryNewTab')}
               </button>
             </div>
           )}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDateTime, formatFileSize } from '../shared/format';
+import { createTranslator, detectBrowserLanguage } from '../shared/i18n';
 import {
   getIndexedItems,
   getLastIndexedAt,
@@ -14,6 +15,7 @@ import {
   openIndexedFile,
   requestFolderPermission,
 } from '../shared/indexer';
+import { LanguageSwitch } from '../shared/LanguageSwitch';
 import {
   getRecentItems,
   getSettings,
@@ -53,7 +55,10 @@ export default function App() {
   const [items, setItems] = useState<IndexedHtmlItem[]>([]);
   const [lastIndexedAt, setLastIndexedAt] = useState<number | null>(null);
   const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>(() => ({
+    ...DEFAULT_SETTINGS,
+    language: detectBrowserLanguage(),
+  }));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('modified-desc');
@@ -67,6 +72,14 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+
+  const lang = settings.language;
+  const tr = useMemo(() => createTranslator(lang), [lang]);
+
+  useEffect(() => {
+    document.title = tr('library.pageTitle');
+    document.documentElement.lang = lang;
+  }, [lang, tr]);
 
   const refreshPermissions = useCallback(async (targetFolders: StoredFolder[]) => {
     const map: Record<string, PermissionState> = {};
@@ -95,7 +108,6 @@ export default function App() {
           ]);
         if (cancelled) return;
 
-        // Fallback to 'all' if persisted isolatedFolderId no longer exists
         let effectiveSettings = loadedSettings;
         if (
           loadedSettings.isolatedFolderId !== 'all' &&
@@ -112,7 +124,12 @@ export default function App() {
         await refreshPermissions(storedFolders);
       } catch (err) {
         if (!cancelled) {
-          setErrorMessage(err instanceof Error ? err.message : '加载本地索引失败');
+          const fallbackLang = detectBrowserLanguage();
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : createTranslator(fallbackLang)('error.loadIndexFailed')
+          );
         }
       } finally {
         if (!cancelled) setLoaded(true);
@@ -130,7 +147,8 @@ export default function App() {
           setRecentItems(changes[STORAGE_KEYS.RECENT].newValue as RecentItem[]);
         }
         if (changes[STORAGE_KEYS.SETTINGS]?.newValue) {
-          setSettings(changes[STORAGE_KEYS.SETTINGS].newValue as Settings);
+          const updated = changes[STORAGE_KEYS.SETTINGS].newValue as Partial<Settings>;
+          setSettings((prev) => ({ ...prev, ...updated }));
         }
       };
       chrome.storage.onChanged.addListener(listener);
@@ -156,7 +174,7 @@ export default function App() {
 
         for (const folder of targetFolders) {
           if (permMap[folder.id] === 'granted') {
-            const folderItems = await indexFolder(folder);
+            const folderItems = await indexFolder(folder, lang);
             nextItems.push(...folderItems);
           } else {
             expiredNames.push(folder.name);
@@ -171,17 +189,20 @@ export default function App() {
         setLastIndexedAt(now);
 
         if (expiredNames.length > 0) {
+          const sep = lang === 'zh-CN' ? '、' : ', ';
           setErrorMessage(
-            `以下文件夹权限已失效，请点击对应卡片上的“重新授权”：${expiredNames.join('、')}`
+            tr('error.expiredFolders', { names: expiredNames.join(sep) })
           );
         }
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : '索引文件夹时发生错误');
+        setErrorMessage(
+          err instanceof Error ? err.message : tr('error.indexFoldersError')
+        );
       } finally {
         setIndexing(false);
       }
     },
-    [refreshPermissions]
+    [refreshPermissions, lang, tr]
   );
 
   const handleUpdateSettings = useCallback(async (partial: Partial<Settings>) => {
@@ -192,7 +213,7 @@ export default function App() {
   const handleAddFolder = async () => {
     setErrorMessage(null);
     if (typeof window.showDirectoryPicker !== 'function') {
-      setErrorMessage('当前浏览器不支持 File System Access API（showDirectoryPicker）。');
+      setErrorMessage(tr('error.pickerUnsupported'));
       return;
     }
 
@@ -202,7 +223,7 @@ export default function App() {
       for (const existing of folders) {
         try {
           if (await existing.handle.isSameEntry(handle)) {
-            setErrorMessage(`文件夹「${existing.name}」已在库中，将为您重新索引。`);
+            setErrorMessage(tr('error.folderAlreadyAdded', { name: existing.name }));
             await runIndexForFolders(folders, items);
             return;
           }
@@ -226,7 +247,7 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
-      setErrorMessage(err instanceof Error ? err.message : '添加文件夹失败');
+      setErrorMessage(err instanceof Error ? err.message : tr('error.addFolderFailed'));
     }
   };
 
@@ -239,17 +260,15 @@ export default function App() {
       const state = await requestFolderPermission(folder.handle);
       setPermissions((prev) => ({ ...prev, [folderId]: state }));
       if (state !== 'granted') {
-        setErrorMessage(
-          `未能获取文件夹「${folder.name}」的读取权限（当前状态：${state}）。请在浏览器弹窗中允许查看文件。`
-        );
+        setErrorMessage(tr('error.reauthDenied', { name: folder.name, state }));
         return;
       }
       await runIndexForFolders(folders, items);
     } catch (err) {
       setErrorMessage(
         err instanceof Error
-          ? `重新授权「${folder.name}」失败：${err.message}`
-          : `重新授权「${folder.name}」失败，请确认该目录仍然存在。`
+          ? tr('error.reauthFailed', { name: folder.name, message: err.message })
+          : tr('error.reauthMissing', { name: folder.name })
       );
     }
   };
@@ -280,16 +299,16 @@ export default function App() {
     setErrorMessage(null);
     const folder = folders.find((f) => f.id === item.folderId);
     if (!folder) {
-      setErrorMessage(`找不到所属文件夹「${item.folderName}」，请重新添加该文件夹。`);
+      setErrorMessage(tr('error.folderNotFound', { name: item.folderName }));
       return;
     }
 
     try {
-      await openIndexedFile(folder.handle, item.relativePath);
+      await openIndexedFile(folder.handle, item.relativePath, lang);
       await refreshPermissions(folders);
     } catch (err) {
       await refreshPermissions(folders);
-      setErrorMessage(err instanceof Error ? err.message : '打开文件失败');
+      setErrorMessage(err instanceof Error ? err.message : tr('error.openFileFailed'));
     }
   };
 
@@ -315,11 +334,10 @@ export default function App() {
         window.open(url, '_blank', 'noopener');
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '无法打开最近访问链接');
+      setErrorMessage(err instanceof Error ? err.message : tr('error.openRecentFailed'));
     }
   };
 
-  // Effective isolation ID (guards against transient state before init finishes)
   const isolatedFolderId = useMemo(() => {
     if (settings.isolatedFolderId === 'all') return 'all';
     return folders.some((f) => f.id === settings.isolatedFolderId)
@@ -444,16 +462,16 @@ export default function App() {
           <div className="lib-logo">H</div>
           <div>
             <h1>HtmlShelf</h1>
-            <p className="lib-subtitle">
-              AI 生成 HTML 产物本地管理器（仅存元数据，不上传任何内容）
-            </p>
+            <p className="lib-subtitle">{tr('library.subtitle')}</p>
           </div>
         </div>
 
         <div className="lib-header-actions">
           {lastIndexedAt && (
             <span className="lib-last-indexed">
-              上次索引：{formatDateTime(lastIndexedAt)}
+              {tr('library.lastIndexed', {
+                time: formatDateTime(lastIndexedAt, lang),
+              })}
             </span>
           )}
           <button
@@ -462,7 +480,7 @@ export default function App() {
             onClick={handleAddFolder}
             disabled={indexing}
           >
-            + 添加文件夹
+            {tr('library.addFolder')}
           </button>
           <button
             type="button"
@@ -470,21 +488,25 @@ export default function App() {
             onClick={handleReindexAll}
             disabled={indexing || folders.length === 0}
           >
-            {indexing ? '索引中…' : '重新索引'}
+            {indexing ? tr('library.indexing') : tr('library.reindex')}
           </button>
           <button
             type="button"
             className="btn"
             onClick={() => setShowSettings((prev) => !prev)}
           >
-            {showSettings ? '隐藏设置' : '设置'}
+            {showSettings ? tr('library.hideSettings') : tr('library.settings')}
           </button>
+          <LanguageSwitch
+            language={lang}
+            onChange={(nextLang) => void handleUpdateSettings({ language: nextLang })}
+          />
           <a
             href={GITHUB_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-link"
-            title="在 GitHub 查看 HtmlShelf 仓库"
+            title={tr('library.githubTitle')}
           >
             <svg
               width="15"
@@ -495,7 +517,7 @@ export default function App() {
             >
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
             </svg>
-            <span>GitHub</span>
+            <span>{tr('library.githubLabel')}</span>
           </a>
         </div>
       </header>
@@ -508,7 +530,7 @@ export default function App() {
             className="btn btn-sm"
             onClick={() => setErrorMessage(null)}
           >
-            关闭
+            {tr('common.close')}
           </button>
         </div>
       )}
@@ -521,22 +543,28 @@ export default function App() {
         />
       )}
 
-      <RecentStrip items={recentItems} onOpenUrl={handleOpenRecentUrl} />
+      <RecentStrip
+        items={recentItems}
+        language={lang}
+        onOpenUrl={handleOpenRecentUrl}
+      />
 
       <FolderBar
         folders={folderStatuses}
+        language={lang}
         onReauthorize={handleReauthorizeFolder}
         onRemove={handleRemoveFolder}
       />
 
       {loaded && folders.length === 0 ? (
-        <EmptyState onAddFolder={handleAddFolder} />
+        <EmptyState language={lang} onAddFolder={handleAddFolder} />
       ) : (
         <>
           <IsolationTabs
             folders={folderStatuses}
             totalFileCount={items.length}
             activeFolderId={isolatedFolderId}
+            language={lang}
             onSelect={handleSelectIsolation}
           />
 
@@ -548,6 +576,7 @@ export default function App() {
                 activePreset={expandPreset}
                 selectedNode={selectedNode}
                 isolatedFolderId={isolatedFolderId}
+                language={lang}
                 onRowClick={handleSidebarRowClick}
                 onClearSelection={() => setSelectedNode(null)}
                 onExpandToDepth={handleExpandToDepth}
@@ -566,9 +595,9 @@ export default function App() {
                     onClick={() =>
                       void handleUpdateSettings({ sidebarCollapsed: false })
                     }
-                    title="展开左侧目录导航"
+                    title={tr('library.sidebarExpandTitle')}
                   >
-                    » 展开目录
+                    {tr('library.sidebarExpandBtn')}
                   </button>
                 )}
 
@@ -578,18 +607,20 @@ export default function App() {
                     className="search-input"
                     placeholder={
                       activeIsolatedFolder
-                        ? `在「${activeIsolatedFolder.name}」中按标题或 h1–h3 索引搜索…`
-                        : '在全部文件夹中按标题或 h1–h3 索引搜索…'
+                        ? tr('library.searchPlaceholderFolder', {
+                            name: activeIsolatedFolder.name,
+                          })
+                        : tr('library.searchPlaceholderAll')
                     }
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    aria-label="搜索 HTML 标题与章节"
+                    aria-label={tr('library.searchAria')}
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       className="search-clear"
-                      aria-label="清空搜索"
+                      aria-label={tr('library.searchClearAria')}
                       onClick={() => setSearchQuery('')}
                     >
                       ×
@@ -601,45 +632,47 @@ export default function App() {
                   className="toolbar-select"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as SortMode)}
-                  aria-label="排序方式"
+                  aria-label={tr('library.sortAria')}
                 >
-                  <option value="modified-desc">修改时间：最新优先</option>
-                  <option value="modified-asc">修改时间：最早优先</option>
-                  <option value="title-asc">按标题 A–Z</option>
+                  <option value="modified-desc">{tr('library.sortModifiedDesc')}</option>
+                  <option value="modified-asc">{tr('library.sortModifiedAsc')}</option>
+                  <option value="title-asc">{tr('library.sortTitleAsc')}</option>
                 </select>
 
-                <span className="toolbar-count">共 {displayedItems.length} 个文件</span>
+                <span className="toolbar-count">
+                  {tr('library.fileCount', { count: displayedItems.length })}
+                </span>
               </div>
 
               {isSearching ? (
                 <div className="content-context-bar">
                   <div className="context-info">
-                    在{' '}
-                    <strong>
-                      {activeIsolatedFolder
-                        ? `「${activeIsolatedFolder.name}」`
-                        : '「全部文件夹」'}
-                    </strong>{' '}
-                    中搜索 “{searchQuery.trim()}”，命中 {displayedItems.length} 项
+                    {tr('library.searchSummary', {
+                      scope: activeIsolatedFolder
+                        ? tr('library.scopeFolder', { name: activeIsolatedFolder.name })
+                        : tr('library.scopeAll'),
+                      query: searchQuery.trim(),
+                      count: displayedItems.length,
+                    })}
                   </div>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => setSearchQuery('')}
                   >
-                    清空搜索并返回目录
+                    {tr('library.clearSearchBack')}
                   </button>
                 </div>
               ) : (
                 <div className="content-context-bar">
-                  <nav className="breadcrumb" aria-label="当前目录路径">
+                  <nav className="breadcrumb" aria-label={tr('library.breadcrumbAria')}>
                     {isolatedFolderId === 'all' ? (
                       <button
                         type="button"
                         className={`crumb-btn ${selectedNode === null ? 'active' : ''}`}
                         onClick={() => setSelectedNode(null)}
                       >
-                        全部文件夹
+                        {tr('library.allFolders')}
                       </button>
                     ) : (
                       <button
@@ -649,7 +682,7 @@ export default function App() {
                         }`}
                         onClick={() => setSelectedNode(null)}
                       >
-                        {activeIsolatedFolder?.name ?? '当前文件夹'}
+                        {activeIsolatedFolder?.name ?? tr('library.allFolders')}
                       </button>
                     )}
 
@@ -701,16 +734,18 @@ export default function App() {
 
                   <label
                     className="subfolder-toggle"
-                    title="选中子目录时，是否同时展示其下嵌套子目录内的文件"
+                    title={tr('library.includeSubfoldersTitle')}
                   >
                     <input
                       type="checkbox"
                       checked={includeSubfolders}
                       onChange={(e) => setIncludeSubfolders(e.target.checked)}
                     />
-                    <span>含子文件夹</span>
+                    <span>{tr('library.includeSubfolders')}</span>
                     {!isSubfolderSelected && (
-                      <span className="subfolder-hint">（根目录含全部）</span>
+                      <span className="subfolder-hint">
+                        {tr('library.rootIncludesAll')}
+                      </span>
                     )}
                   </label>
                 </div>
@@ -719,10 +754,10 @@ export default function App() {
               {displayedItems.length === 0 ? (
                 <div className="filtered-empty">
                   {isSearching
-                    ? '当前隔离范围内没有匹配该关键词的 HTML 文件。'
+                    ? tr('library.emptySearch')
                     : scopedItems.length === 0
-                      ? '当前目录范围内暂未发现 .html / .htm 文件（或权限失效待重新授权）。'
-                      : '该文件夹直属目录下暂无 HTML 文件（可开启「含子文件夹」或选择子目录查看）。'}
+                      ? tr('library.emptyNoFiles')
+                      : tr('library.emptyDirectDir')}
                 </div>
               ) : isSearching ? (
                 <div className="search-result-list" role="list">
@@ -751,8 +786,8 @@ export default function App() {
                           )}
                         </div>
                         <div className="search-result-meta">
-                          <span>{formatDateTime(item.lastModified)}</span>
-                          <span>{formatFileSize(item.size)}</span>
+                          <span>{formatDateTime(item.lastModified, lang)}</span>
+                          <span>{formatFileSize(item.size, lang)}</span>
                         </div>
                       </button>
                     );
@@ -761,7 +796,12 @@ export default function App() {
               ) : (
                 <div className="card-grid">
                   {displayedItems.map((item) => (
-                    <FileCard key={item.id} item={item} onOpen={handleOpenFile} />
+                    <FileCard
+                      key={item.id}
+                      item={item}
+                      language={lang}
+                      onOpen={handleOpenFile}
+                    />
                   ))}
                 </div>
               )}
@@ -775,6 +815,7 @@ export default function App() {
           items={displayedItems}
           currentIndex={previewIndex}
           folders={folders}
+          language={lang}
           onNavigate={handleNavigatePreview}
           onOpenInNewTab={(item) => void handleOpenInNewTab(item)}
           onClose={handleClosePreview}

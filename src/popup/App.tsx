@@ -1,11 +1,28 @@
-import { useEffect, useState } from 'react';
-import { getRecentItems, getSettings, saveSettings } from '../shared/storage';
+import { useEffect, useMemo, useState } from 'react';
+import { createTranslator, detectBrowserLanguage } from '../shared/i18n';
+import { LanguageSwitch } from '../shared/LanguageSwitch';
+import {
+  getRecentItems,
+  getSettings,
+  saveSettings,
+  STORAGE_KEYS,
+} from '../shared/storage';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types';
 
 export default function App() {
   const [fileAccessAllowed, setFileAccessAllowed] = useState<boolean | null>(null);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>(() => ({
+    ...DEFAULT_SETTINGS,
+    language: detectBrowserLanguage(),
+  }));
   const [recentCount, setRecentCount] = useState(0);
+
+  const lang = settings.language;
+  const tr = useMemo(() => createTranslator(lang), [lang]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     if (
@@ -21,6 +38,22 @@ export default function App() {
 
     void getSettings().then(setSettings);
     void getRecentItems().then((items) => setRecentCount(items.length));
+
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      const listener = (
+        changes: Record<string, chrome.storage.StorageChange>,
+        areaName: string
+      ) => {
+        if (areaName !== 'local') return;
+        if (changes[STORAGE_KEYS.SETTINGS]?.newValue) {
+          const updated = changes[STORAGE_KEYS.SETTINGS].newValue as Partial<Settings>;
+          setSettings((prev) => ({ ...prev, ...updated }));
+        }
+      };
+      chrome.storage.onChanged.addListener(listener);
+      return () => chrome.storage.onChanged.removeListener(listener);
+    }
+    return undefined;
   }, []);
 
   const handleOpenExtensionSettings = () => {
@@ -60,44 +93,42 @@ export default function App() {
           <div className="popup-logo">H</div>
           <div>
             <h1>HtmlShelf</h1>
-            <p>AI HTML 产物本地管理器</p>
+            <p>{tr('popup.subtitle')}</p>
           </div>
         </div>
-        <span className="recent-pill">最近 {recentCount} 条</span>
+        <span className="recent-pill">
+          {tr('popup.recentPill', { count: recentCount })}
+        </span>
       </header>
 
       {fileAccessAllowed === null ? (
         <div className="status-card">
-          <div className="status-title">正在检测 file:// 文件访问权限…</div>
+          <div className="status-title">{tr('popup.checkingAccess')}</div>
         </div>
       ) : fileAccessAllowed ? (
         <div className="status-card status-ok">
           <div className="status-title">
             <span className="status-dot status-dot-ok" />
-            <span>内容脚本可用 · 已开启 file:// 访问</span>
+            <span>{tr('popup.accessOkTitle')}</span>
           </div>
-          <p className="status-desc">
-            打开本地 .html / .htm 文件时，右侧将自动出现大纲面板并记录到「最近打开」。
-          </p>
+          <p className="status-desc">{tr('popup.accessOkDesc')}</p>
         </div>
       ) : (
         <div className="status-card status-warn">
           <div className="status-title">
             <span className="status-dot status-dot-warn" />
-            <span>内容脚本暂不可用 · 未开启文件网址访问</span>
+            <span>{tr('popup.accessWarnTitle')}</span>
           </div>
-          <p className="status-desc">
-            Chrome / Edge 默认禁止扩展读取本地 <code>file://</code> 页面，需手动开启一次开关：
-          </p>
+          <p className="status-desc">{tr('popup.accessWarnDesc')}</p>
 
           <div className="guide-illustration" aria-hidden="true">
             <svg viewBox="0 0 300 68" width="100%" height="64">
               <rect x="2" y="2" width="296" height="64" rx="8" fill="#f8fafc" stroke="#cbd5e1" />
               <text x="14" y="25" fontSize="11" fontWeight="700" fill="#0f172a">
-                允许访问文件网址 (Allow access to file URLs)
+                {tr('popup.svgToggleTitle')}
               </text>
               <text x="14" y="45" fontSize="10" fill="#64748b">
-                开启后即可在本地 file:// HTML 中自动生成大纲
+                {tr('popup.svgToggleSub')}
               </text>
               <rect x="242" y="22" width="40" height="22" rx="11" fill="#4f46e5" />
               <circle cx="271" cy="33" r="8" fill="#ffffff" />
@@ -105,9 +136,9 @@ export default function App() {
           </div>
 
           <ol className="guide-steps">
-            <li>点击下方按钮打开 HtmlShelf 扩展详情页</li>
-            <li>向下滚动找到「允许访问文件网址」开关并打开</li>
-            <li>切回本地 HTML 标签页按 F5 刷新即可生效</li>
+            <li>{tr('popup.guideStep1')}</li>
+            <li>{tr('popup.guideStep2')}</li>
+            <li>{tr('popup.guideStep3')}</li>
           </ol>
 
           <button
@@ -115,22 +146,22 @@ export default function App() {
             className="btn btn-warn"
             onClick={handleOpenExtensionSettings}
           >
-            前往开启文件网址权限
+            {tr('popup.openExtSettingsBtn')}
           </button>
         </div>
       )}
 
       <button type="button" className="btn btn-primary" onClick={handleOpenLibrary}>
-        打开 HtmlShelf 文档库
+        {tr('popup.openLibraryBtn')}
       </button>
 
-      <section className="card" aria-label="快捷设置">
-        <div className="card-title">大纲设置</div>
+      <section className="card" aria-label={tr('popup.settingsAria')}>
+        <div className="card-title">{tr('popup.settingsTitle')}</div>
 
         <label className="toggle-row">
           <div>
-            <div className="toggle-label">自动注入大纲</div>
-            <div className="toggle-sub">打开本地 HTML 时自动显示目录面板</div>
+            <div className="toggle-label">{tr('popup.autoOutlineLabel')}</div>
+            <div className="toggle-sub">{tr('popup.autoOutlineSub')}</div>
           </div>
           <span className="switch">
             <input
@@ -146,8 +177,8 @@ export default function App() {
 
         <label className="toggle-row">
           <div>
-            <div className="toggle-label">面板默认展开</div>
-            <div className="toggle-sub">关闭则默认显示为小圆钮</div>
+            <div className="toggle-label">{tr('popup.defaultExpandedLabel')}</div>
+            <div className="toggle-sub">{tr('popup.defaultExpandedSub')}</div>
           </div>
           <span className="switch">
             <input
@@ -162,10 +193,10 @@ export default function App() {
         </label>
 
         <div className="shortcut-row">
-          <span>点击文件卡片时</span>
+          <span>{tr('popup.clickBehaviorLabel')}</span>
           <select
             className="popup-select"
-            aria-label="点击文件卡片时"
+            aria-label={tr('library.settingClickAria')}
             value={settings.fileClickBehavior}
             onChange={(e) =>
               void handleToggleSetting({
@@ -173,18 +204,24 @@ export default function App() {
               })
             }
           >
-            <option value="modal">弹窗预览</option>
-            <option value="new-tab">新标签打开</option>
+            <option value="modal">{tr('library.clickModal')}</option>
+            <option value="new-tab">{tr('library.clickNewTab')}</option>
           </select>
         </div>
 
         <div className="shortcut-row">
-          <span>切换面板显隐快捷键</span>
-          <kbd className="kbd">Alt + O</kbd>
+          <span>{tr('popup.shortcutLabel')}</span>
+          <kbd className="kbd">{tr('common.shortcutAltO')}</kbd>
         </div>
       </section>
 
-      <div className="popup-footer">纯本地运行 · 不上传任何文件内容或元数据</div>
+      <footer className="popup-bottom-bar">
+        <span className="popup-footer">{tr('popup.footer')}</span>
+        <LanguageSwitch
+          language={lang}
+          onChange={(nextLang) => void handleToggleSetting({ language: nextLang })}
+        />
+      </footer>
     </div>
   );
 }

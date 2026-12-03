@@ -1,3 +1,4 @@
+import { t, type Language } from '../shared/i18n';
 import outlineCss from './outline.css?inline';
 
 export interface OutlineItem {
@@ -85,6 +86,12 @@ export class OutlinePanelController {
   private host: HTMLDivElement | null = null;
   private panelEl: HTMLDivElement | null = null;
   private fabEl: HTMLButtonElement | null = null;
+  private headerTitleEl: HTMLSpanElement | null = null;
+  private collapseBtnEl: HTMLButtonElement | null = null;
+  private emptyEl: HTMLDivElement | null = null;
+  private hintEl: HTMLSpanElement | null = null;
+  private topBtnEl: HTMLButtonElement | null = null;
+  private topLabelEl: HTMLSpanElement | null = null;
   private progressFillEl: HTMLDivElement | null = null;
   private progressLabelEl: HTMLSpanElement | null = null;
   private itemButtons: HTMLButtonElement[] = [];
@@ -92,6 +99,7 @@ export class OutlinePanelController {
   private activeIndex = -1;
   private expanded = true;
   private visible = true;
+  private lang: Language = 'en';
   private rafPending = false;
   private mounted = false;
 
@@ -116,8 +124,10 @@ export class OutlinePanelController {
     }
   };
 
-  mount(defaultExpanded: boolean): void {
+  mount(defaultExpanded: boolean, lang: Language = 'en'): void {
+    this.lang = lang;
     if (this.mounted) {
+      this.applyLanguageTexts();
       this.setVisible(true);
       this.setExpanded(defaultExpanded);
       return;
@@ -146,7 +156,6 @@ export class OutlinePanelController {
     const panel = document.createElement('div');
     panel.className = 'hs-panel';
     panel.setAttribute('role', 'navigation');
-    panel.setAttribute('aria-label', 'HtmlShelf 页面大纲');
 
     // Progress bar at top of panel
     const progressTrack = document.createElement('div');
@@ -169,7 +178,6 @@ export class OutlinePanelController {
 
     const headerTitle = document.createElement('span');
     headerTitle.className = 'hs-header-title';
-    headerTitle.textContent = '页面大纲';
     titleGroup.appendChild(headerTitle);
 
     const progressLabel = document.createElement('span');
@@ -183,8 +191,6 @@ export class OutlinePanelController {
     const collapseBtn = document.createElement('button');
     collapseBtn.type = 'button';
     collapseBtn.className = 'hs-icon-btn';
-    collapseBtn.title = '收起大纲 (Alt+O 切换显隐)';
-    collapseBtn.setAttribute('aria-label', '收起大纲');
     collapseBtn.appendChild(createSvgIcon(['M18 15l-6-6-6 6'], 15));
     collapseBtn.addEventListener('click', () => this.setExpanded(false));
     actions.appendChild(collapseBtn);
@@ -198,11 +204,12 @@ export class OutlinePanelController {
     body.className = 'hs-body';
 
     this.itemButtons = [];
+    this.emptyEl = null;
     if (this.items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'hs-empty';
-      empty.textContent = '当前页面未检测到 h1–h4 标题';
       body.appendChild(empty);
+      this.emptyEl = empty;
     } else {
       const list = document.createElement('ul');
       list.className = 'hs-list';
@@ -233,16 +240,13 @@ export class OutlinePanelController {
 
     const hint = document.createElement('span');
     hint.className = 'hs-shortcut-hint';
-    hint.textContent = 'Alt+O 显隐';
     footer.appendChild(hint);
 
     const topBtn = document.createElement('button');
     topBtn.type = 'button';
     topBtn.className = 'hs-top-btn';
-    topBtn.title = '回到页面顶部';
     topBtn.appendChild(createSvgIcon(['M12 19V5', 'M5 12l7-7 7 7'], 13));
     const topLabel = document.createElement('span');
-    topLabel.textContent = '回到顶部';
     topBtn.appendChild(topLabel);
     topBtn.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -255,8 +259,6 @@ export class OutlinePanelController {
     const fab = document.createElement('button');
     fab.type = 'button';
     fab.className = 'hs-fab';
-    fab.title = '展开 HtmlShelf 大纲 (Alt+O 切换显隐)';
-    fab.setAttribute('aria-label', '展开 HtmlShelf 大纲');
     fab.appendChild(
       createSvgIcon(['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'], 20)
     );
@@ -271,10 +273,16 @@ export class OutlinePanelController {
     this.host = host;
     this.panelEl = panel;
     this.fabEl = fab;
+    this.headerTitleEl = headerTitle;
+    this.collapseBtnEl = collapseBtn;
+    this.hintEl = hint;
+    this.topBtnEl = topBtn;
+    this.topLabelEl = topLabel;
     this.progressFillEl = progressFill;
     this.progressLabelEl = progressLabel;
     this.mounted = true;
 
+    this.applyLanguageTexts();
     this.applyStateClasses();
     this.syncScrollState();
 
@@ -282,6 +290,13 @@ export class OutlinePanelController {
     window.addEventListener('resize', this.handleScrollOrResize, { passive: true });
     window.addEventListener('beforeprint', this.handleBeforePrint);
     window.addEventListener('afterprint', this.handleAfterPrint);
+  }
+
+  setLanguage(lang: Language): void {
+    this.lang = lang;
+    if (this.mounted) {
+      this.applyLanguageTexts();
+    }
   }
 
   isMounted(): boolean {
@@ -310,7 +325,7 @@ export class OutlinePanelController {
 
   toggleVisibility(): void {
     if (!this.mounted) {
-      this.mount(true);
+      this.mount(true, this.lang);
       return;
     }
     this.setVisible(!this.visible);
@@ -326,12 +341,46 @@ export class OutlinePanelController {
     this.host = null;
     this.panelEl = null;
     this.fabEl = null;
+    this.headerTitleEl = null;
+    this.collapseBtnEl = null;
+    this.emptyEl = null;
+    this.hintEl = null;
+    this.topBtnEl = null;
+    this.topLabelEl = null;
     this.progressFillEl = null;
     this.progressLabelEl = null;
     this.itemButtons = [];
     this.items = [];
     this.activeIndex = -1;
     this.mounted = false;
+  }
+
+  private applyLanguageTexts(): void {
+    const lang = this.lang;
+    this.panelEl?.setAttribute('aria-label', t(lang, 'outline.navAria'));
+    if (this.headerTitleEl) {
+      this.headerTitleEl.textContent = t(lang, 'outline.title');
+    }
+    if (this.collapseBtnEl) {
+      this.collapseBtnEl.title = t(lang, 'outline.collapseTitle');
+      this.collapseBtnEl.setAttribute('aria-label', t(lang, 'outline.collapseAria'));
+    }
+    if (this.emptyEl) {
+      this.emptyEl.textContent = t(lang, 'outline.empty');
+    }
+    if (this.hintEl) {
+      this.hintEl.textContent = t(lang, 'outline.hint');
+    }
+    if (this.topBtnEl) {
+      this.topBtnEl.title = t(lang, 'outline.topTitle');
+    }
+    if (this.topLabelEl) {
+      this.topLabelEl.textContent = t(lang, 'outline.topLabel');
+    }
+    if (this.fabEl) {
+      this.fabEl.title = t(lang, 'outline.fabTitle');
+      this.fabEl.setAttribute('aria-label', t(lang, 'outline.fabAria'));
+    }
   }
 
   private applyStateClasses(): void {

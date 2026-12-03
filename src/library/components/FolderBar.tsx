@@ -1,3 +1,4 @@
+import { createTranslator, type Language } from '../../shared/i18n';
 import type { StoredFolder } from '../../shared/types';
 
 export interface FolderStatusItem {
@@ -8,15 +9,22 @@ export interface FolderStatusItem {
 
 interface FolderBarProps {
   folders: FolderStatusItem[];
+  language: Language;
   onReauthorize: (folderId: string) => void;
   onRemove: (folderId: string) => void;
 }
 
-export function FolderBar({ folders, onReauthorize, onRemove }: FolderBarProps) {
+export function FolderBar({
+  folders,
+  language,
+  onReauthorize,
+  onRemove,
+}: FolderBarProps) {
   if (folders.length === 0) return null;
+  const tr = createTranslator(language);
 
   return (
-    <section className="folder-section" aria-label="已授权文件夹">
+    <section className="folder-section" aria-label={tr('library.foldersAria')}>
       <div className="folder-list">
         {folders.map(({ folder, permission, fileCount }) => {
           const granted = permission === 'granted';
@@ -31,9 +39,11 @@ export function FolderBar({ folders, onReauthorize, onRemove }: FolderBarProps) 
                 </div>
                 <div className="folder-meta">
                   <span className={`badge ${granted ? 'badge-ok' : 'badge-warn'}`}>
-                    {granted ? '已授权' : '权限失效'}
+                    {granted
+                      ? tr('library.folderGranted')
+                      : tr('library.folderExpired')}
                   </span>
-                  <span>{fileCount} 个 HTML</span>
+                  <span>{tr('library.folderFileCount', { count: fileCount })}</span>
                 </div>
               </div>
               <div className="folder-actions">
@@ -43,16 +53,16 @@ export function FolderBar({ folders, onReauthorize, onRemove }: FolderBarProps) 
                     className="btn btn-warn btn-sm"
                     onClick={() => onReauthorize(folder.id)}
                   >
-                    重新授权
+                    {tr('library.reauthorize')}
                   </button>
                 )}
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  title="从库中移除此文件夹"
+                  title={tr('library.removeFolderTitle')}
                   onClick={() => onRemove(folder.id)}
                 >
-                  移除
+                  {tr('library.removeFolder')}
                 </button>
               </div>
             </div>
