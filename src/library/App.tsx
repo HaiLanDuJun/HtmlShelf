@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { formatDateTime } from '../shared/format';
+import { formatDateTime, formatFileSize } from '../shared/format';
 import {
   getIndexedItems,
   getLastIndexedAt,
@@ -21,28 +21,28 @@ import {
   STORAGE_KEYS,
 } from '../shared/storage';
 import {
+  buildFolderGroupedTrees,
+  filterFilesByDirectory,
+  getGroupedExpandedKeysForDepth,
+  searchItemsInScope,
+  type DirectorySelection,
+} from '../shared/tree';
+import {
   DEFAULT_SETTINGS,
   type IndexedHtmlItem,
-  type LibraryViewMode,
   type RecentItem,
   type Settings,
   type SortMode,
   type StoredFolder,
 } from '../shared/types';
-import {
-  buildDirectoryTree,
-  collectAllFolderPaths,
-  flattenTreeFiles,
-  getExpandedPathsForDepth,
-  sortIndexedItems,
-} from '../shared/tree';
 import { EmptyState } from './components/EmptyState';
 import { FileCard } from './components/FileCard';
 import { FolderBar, type FolderStatusItem } from './components/FolderBar';
+import { IsolationTabs } from './components/IsolationTabs';
 import { PreviewModal } from './components/PreviewModal';
 import { RecentStrip } from './components/RecentStrip';
 import { SettingsDrawer } from './components/SettingsDrawer';
-import { TreeView, type ExpandPreset } from './components/TreeView';
+import { SidebarTree, type ExpandPreset } from './components/SidebarTree';
 
 export default function App() {
   const [folders, setFolders] = useState<StoredFolder[]>([]);
@@ -54,15 +54,15 @@ export default function App() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('modified-desc');
-  const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
+  const [selectedNode, setSelectedNode] = useState<DirectorySelection | null>(null);
+  const [includeSubfolders, setIncludeSubfolders] = useState(true);
+  const [expandPreset, setExpandPreset] = useState<ExpandPreset>('all');
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+
   const [showSettings, setShowSettings] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-
-  const [expandPreset, setExpandPreset] = useState<ExpandPreset>('all');
-  const [userExpandedPaths, setUserExpandedPaths] = useState<Set<string>>(() => new Set());
-  const [searchToggledPaths, setSearchToggledPaths] = useState<Set<string>>(() => new Set());
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
 
   const refreshPermissions = useCallback(async (targetFolders: StoredFolder[]) => {
@@ -91,11 +91,21 @@ export default function App() {
             getSettings(),
           ]);
         if (cancelled) return;
+
+        // Fallback to 'all' if persisted isolatedFolderId no longer exists
+        let effectiveSettings = loadedSettings;
+        if (
+          loadedSettings.isolatedFolderId !== 'all' &&
+          !storedFolders.some((f) => f.id === loadedSettings.isolatedFolderId)
+        ) {
+          effectiveSettings = await saveSettings({ isolatedFolderId: 'all' });
+        }
+
         setFolders(storedFolders);
         setItems(storedItems);
         setLastIndexedAt(indexedAt);
         setRecentItems(recent);
-        setSettings(loadedSettings);
+        setSettings(effectiveSettings);
         await refreshPermissions(storedFolders);
       } catch (err) {
         if (!cancelled) {
@@ -147,7 +157,6 @@ export default function App() {
             nextItems.push(...folderItems);
           } else {
             expiredNames.push(folder.name);
-            // Retain previously indexed metadata for un-reauthorized folders until user re-authorizes or removes
             nextItems.push(...previousItems.filter((item) => item.folderId === folder.id));
           }
         }
@@ -172,6 +181,11 @@ export default function App() {
     [refreshPermissions]
   );
 
+  const handleUpdateSettings = useCallback(async (partial: Partial<Settings>) => {
+    const next = await saveSettings(partial);
+    setSettings(next);
+  }, []);
+
   const handleAddFolder = async () => {
     setErrorMessage(null);
     if (typeof window.showDirectoryPicker !== 'function') {
@@ -182,7 +196,6 @@ export default function App() {
     try {
       const handle = await window.showDirectoryPicker({ mode: 'read' });
 
-      // Check duplicate folder handle
       for (const existing of folders) {
         try {
           if (await existing.handle.isSameEntry(handle)) {
@@ -208,7 +221,7 @@ export default function App() {
       await runIndexForFolders(nextFolders, items);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        return; // User cancelled directory picker
+        return;
       }
       setErrorMessage(err instanceof Error ? err.message : '添加文件夹失败');
     }
@@ -246,8 +259,12 @@ export default function App() {
     await saveIndexedItems(nextItems);
     setFolders(nextFolders);
     setItems(nextItems);
-    if (selectedFolderId === folderId) {
-      setSelectedFolderId('all');
+
+    if (selectedNode?.folderId === folderId) {
+      setSelectedNode(null);
+    }
+    if (settings.isolatedFolderId === folderId) {
+      await handleUpdateSettings({ isolatedFolderId: 'all' });
     }
   };
 
@@ -299,10 +316,18 @@ export default function App() {
     }
   };
 
-  const handleUpdateSettings = async (partial: Partial<Settings>) => {
-    const next = await saveSettings(partial);
-    setSettings(next);
-  };
+  // Effective isolation ID (guards against transient state before init finishes)
+  const isolatedFolderId = useMemo(() => {
+    if (settings.isolatedFolderId === 'all') return 'all';
+    return folders.some((f) => f.id === settings.isolatedFolderId)
+      ? settings.isolatedFolderId
+      : 'all';
+  }, [settings.isolatedFolderId, folders]);
+
+  const activeIsolatedFolder = useMemo(
+    () => folders.find((f) => f.id === isolatedFolderId) ?? null,
+    [folders, isolatedFolderId]
+  );
 
   const folderStatuses: FolderStatusItem[] = useMemo(() => {
     return folders.map((folder) => ({
@@ -312,95 +337,37 @@ export default function App() {
     }));
   }, [folders, permissions, items]);
 
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = items.filter((item) => {
-      if (selectedFolderId !== 'all' && item.folderId !== selectedFolderId) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.headingsText.toLowerCase().includes(q)
-      );
-    });
+  const visibleFolders = useMemo(() => {
+    if (isolatedFolderId === 'all') return folders;
+    return folders.filter((f) => f.id === isolatedFolderId);
+  }, [folders, isolatedFolderId]);
 
-    return sortIndexedItems(list, sortMode);
-  }, [items, searchQuery, sortMode, selectedFolderId]);
+  const scopedItems = useMemo(() => {
+    if (isolatedFolderId === 'all') return items;
+    return items.filter((item) => item.folderId === isolatedFolderId);
+  }, [items, isolatedFolderId]);
 
-  const isSearching = searchQuery.trim().length > 0;
+  const folderTrees = useMemo(() => {
+    return buildFolderGroupedTrees(visibleFolders, scopedItems, sortMode);
+  }, [visibleFolders, scopedItems, sortMode]);
 
-  const directoryTree = useMemo(() => {
-    return buildDirectoryTree(filteredItems, sortMode);
-  }, [filteredItems, sortMode]);
-
-  const navigableItems = useMemo(() => {
-    return settings.libraryViewMode === 'tree'
-      ? flattenTreeFiles(directoryTree)
-      : filteredItems;
-  }, [settings.libraryViewMode, directoryTree, filteredItems]);
-
-  const previewIndex = useMemo(() => {
-    if (!previewItemId) return -1;
-    return navigableItems.findIndex((item) => item.id === previewItemId);
-  }, [navigableItems, previewItemId]);
-
-  const handleClosePreview = useCallback(() => {
-    setPreviewItemId(null);
-  }, []);
-
-  const handleNavigatePreview = useCallback(
-    (nextIndex: number) => {
-      const target = navigableItems[nextIndex];
-      if (target) {
-        setPreviewItemId(target.id);
-      }
-    },
-    [navigableItems]
-  );
-
-  // Keep userExpandedPaths synced with preset when not customized and not searching
   useEffect(() => {
-    if (isSearching || expandPreset === 'custom') return;
+    if (expandPreset === 'custom') return;
     const depth = expandPreset === 'all' ? Infinity : expandPreset;
-    setUserExpandedPaths(getExpandedPathsForDepth(directoryTree, depth));
-  }, [directoryTree, expandPreset, isSearching]);
+    setExpandedKeys(getGroupedExpandedKeysForDepth(folderTrees, depth));
+  }, [folderTrees, expandPreset]);
 
-  // Reset per-search manual toggles whenever the search query changes
-  useEffect(() => {
-    setSearchToggledPaths(new Set());
-  }, [searchQuery]);
+  const handleSelectIsolation = (folderId: string) => {
+    setSelectedNode(null);
+    void handleUpdateSettings({ isolatedFolderId: folderId });
+  };
 
-  const effectiveExpandedPaths = useMemo(() => {
-    if (isSearching) {
-      const autoExpanded = collectAllFolderPaths(directoryTree);
-      if (searchToggledPaths.size === 0) return autoExpanded;
-      const next = new Set(autoExpanded);
-      for (const p of searchToggledPaths) {
-        if (next.has(p)) next.delete(p);
-        else next.add(p);
-      }
-      return next;
-    }
-    return userExpandedPaths;
-  }, [isSearching, directoryTree, searchToggledPaths, userExpandedPaths]);
-
-  const handleToggleFolderNode = (path: string) => {
-    if (isSearching) {
-      setSearchToggledPaths((prev) => {
-        const next = new Set(prev);
-        if (next.has(path)) next.delete(path);
-        else next.add(path);
-        return next;
-      });
-      return;
-    }
-
+  const handleToggleTreeExpand = (nodeKey: string) => {
     setExpandPreset('custom');
-    setUserExpandedPaths((prev) => {
+    setExpandedKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
+      if (next.has(nodeKey)) next.delete(nodeKey);
+      else next.add(nodeKey);
       return next;
     });
   };
@@ -408,13 +375,62 @@ export default function App() {
   const handleExpandToDepth = (depth: 0 | 1 | 2 | 3 | 'all') => {
     setExpandPreset(depth);
     const maxDepth = depth === 'all' ? Infinity : depth;
-    setUserExpandedPaths(getExpandedPathsForDepth(directoryTree, maxDepth));
+    setExpandedKeys(getGroupedExpandedKeysForDepth(folderTrees, maxDepth));
   };
 
-  const handleSwitchViewMode = (mode: LibraryViewMode) => {
-    if (settings.libraryViewMode === mode) return;
-    void handleUpdateSettings({ libraryViewMode: mode });
-  };
+  const isSearching = searchQuery.trim().length > 0;
+
+  const displayedItems = useMemo(() => {
+    if (isSearching) {
+      return searchItemsInScope(items, isolatedFolderId, searchQuery, sortMode);
+    }
+    return filterFilesByDirectory(
+      scopedItems,
+      selectedNode,
+      includeSubfolders,
+      sortMode
+    );
+  }, [
+    isSearching,
+    items,
+    isolatedFolderId,
+    searchQuery,
+    sortMode,
+    scopedItems,
+    selectedNode,
+    includeSubfolders,
+  ]);
+
+  const previewIndex = useMemo(() => {
+    if (!previewItemId) return -1;
+    return displayedItems.findIndex((item) => item.id === previewItemId);
+  }, [displayedItems, previewItemId]);
+
+  const handleClosePreview = useCallback(() => {
+    setPreviewItemId(null);
+  }, []);
+
+  const handleNavigatePreview = useCallback(
+    (nextIndex: number) => {
+      const target = displayedItems[nextIndex];
+      if (target) {
+        setPreviewItemId(target.id);
+      }
+    },
+    [displayedItems]
+  );
+
+  const selectedFolderObj = useMemo(() => {
+    if (!selectedNode) return null;
+    return folders.find((f) => f.id === selectedNode.folderId) ?? null;
+  }, [selectedNode, folders]);
+
+  const breadcrumbSegments = useMemo(() => {
+    if (!selectedNode?.dirPath) return [];
+    return selectedNode.dirPath.split('/').filter(Boolean);
+  }, [selectedNode]);
+
+  const isSubfolderSelected = Boolean(selectedNode && selectedNode.dirPath !== '');
 
   return (
     <div className="lib-shell">
@@ -423,7 +439,9 @@ export default function App() {
           <div className="lib-logo">H</div>
           <div>
             <h1>HtmlShelf</h1>
-            <p className="lib-subtitle">AI 生成 HTML 产物本地管理器（仅存元数据，不上传任何内容）</p>
+            <p className="lib-subtitle">
+              AI 生成 HTML 产物本地管理器（仅存元数据，不上传任何内容）
+            </p>
           </div>
         </div>
 
@@ -492,111 +510,246 @@ export default function App() {
         <EmptyState onAddFolder={handleAddFolder} />
       ) : (
         <>
-          <div className="toolbar">
-            <div className="search-box">
-              <input
-                type="search"
-                className="search-input"
-                placeholder="按标题或 h1–h3 章节索引实时过滤…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="搜索 HTML 标题与章节"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="清空搜索"
-                  onClick={() => setSearchQuery('')}
-                >
-                  ×
-                </button>
-              )}
-            </div>
+          <IsolationTabs
+            folders={folderStatuses}
+            totalFileCount={items.length}
+            activeFolderId={isolatedFolderId}
+            onSelect={handleSelectIsolation}
+          />
 
-            {folders.length > 1 && (
-              <select
-                className="toolbar-select"
-                value={selectedFolderId}
-                onChange={(e) => setSelectedFolderId(e.target.value)}
-                aria-label="按文件夹筛选"
-              >
-                <option value="all">全部文件夹</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
+          <div className="workspace-split">
+            {!settings.sidebarCollapsed && (
+              <SidebarTree
+                trees={folderTrees}
+                expandedKeys={expandedKeys}
+                activePreset={expandPreset}
+                selectedNode={selectedNode}
+                isolatedFolderId={isolatedFolderId}
+                onToggleExpand={handleToggleTreeExpand}
+                onExpandToDepth={handleExpandToDepth}
+                onSelectNode={setSelectedNode}
+                onCollapseSidebar={() =>
+                  void handleUpdateSettings({ sidebarCollapsed: true })
+                }
+              />
             )}
 
-            <select
-              className="toolbar-select"
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              aria-label="排序方式"
-            >
-              <option value="modified-desc">修改时间：最新优先</option>
-              <option value="modified-asc">修改时间：最早优先</option>
-              <option value="title-asc">按标题 A–Z</option>
-            </select>
+            <main className="content-pane">
+              <div className="content-toolbar">
+                {settings.sidebarCollapsed && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      void handleUpdateSettings({ sidebarCollapsed: false })
+                    }
+                    title="展开左侧目录导航"
+                  >
+                    » 展开目录
+                  </button>
+                )}
 
-            <div className="view-switch" role="group" aria-label="视图模式">
-              <button
-                type="button"
-                className={`view-switch-btn ${
-                  settings.libraryViewMode === 'flat' ? 'active' : ''
-                }`}
-                onClick={() => handleSwitchViewMode('flat')}
-              >
-                平铺
-              </button>
-              <button
-                type="button"
-                className={`view-switch-btn ${
-                  settings.libraryViewMode === 'tree' ? 'active' : ''
-                }`}
-                onClick={() => handleSwitchViewMode('tree')}
-              >
-                层级
-              </button>
-            </div>
+                <div className="search-box">
+                  <input
+                    type="search"
+                    className="search-input"
+                    placeholder={
+                      activeIsolatedFolder
+                        ? `在「${activeIsolatedFolder.name}」中按标题或 h1–h3 索引搜索…`
+                        : '在全部文件夹中按标题或 h1–h3 索引搜索…'
+                    }
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="搜索 HTML 标题与章节"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="清空搜索"
+                      onClick={() => setSearchQuery('')}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
 
-            <span className="toolbar-count">
-              共 {filteredItems.length} 个文件
-              {items.length !== filteredItems.length ? `（总计 ${items.length}）` : ''}
-            </span>
+                <select
+                  className="toolbar-select"
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                  aria-label="排序方式"
+                >
+                  <option value="modified-desc">修改时间：最新优先</option>
+                  <option value="modified-asc">修改时间：最早优先</option>
+                  <option value="title-asc">按标题 A–Z</option>
+                </select>
+
+                <span className="toolbar-count">共 {displayedItems.length} 个文件</span>
+              </div>
+
+              {isSearching ? (
+                <div className="content-context-bar">
+                  <div className="context-info">
+                    在{' '}
+                    <strong>
+                      {activeIsolatedFolder
+                        ? `「${activeIsolatedFolder.name}」`
+                        : '「全部文件夹」'}
+                    </strong>{' '}
+                    中搜索 “{searchQuery.trim()}”，命中 {displayedItems.length} 项
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    清空搜索并返回目录
+                  </button>
+                </div>
+              ) : (
+                <div className="content-context-bar">
+                  <nav className="breadcrumb" aria-label="当前目录路径">
+                    {isolatedFolderId === 'all' ? (
+                      <button
+                        type="button"
+                        className={`crumb-btn ${selectedNode === null ? 'active' : ''}`}
+                        onClick={() => setSelectedNode(null)}
+                      >
+                        全部文件夹
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`crumb-btn ${
+                          !selectedNode || selectedNode.dirPath === '' ? 'active' : ''
+                        }`}
+                        onClick={() => setSelectedNode(null)}
+                      >
+                        {activeIsolatedFolder?.name ?? '当前文件夹'}
+                      </button>
+                    )}
+
+                    {isolatedFolderId === 'all' && selectedFolderObj && (
+                      <>
+                        <span className="crumb-sep">/</span>
+                        <button
+                          type="button"
+                          className={`crumb-btn ${
+                            selectedNode?.dirPath === '' ? 'active' : ''
+                          }`}
+                          onClick={() =>
+                            setSelectedNode({
+                              folderId: selectedFolderObj.id,
+                              dirPath: '',
+                            })
+                          }
+                        >
+                          {selectedFolderObj.name}
+                        </button>
+                      </>
+                    )}
+
+                    {selectedNode &&
+                      breadcrumbSegments.map((seg, idx) => {
+                        const targetPath = breadcrumbSegments
+                          .slice(0, idx + 1)
+                          .join('/');
+                        const isLast = idx === breadcrumbSegments.length - 1;
+                        return (
+                          <span key={targetPath} className="crumb-segment">
+                            <span className="crumb-sep">/</span>
+                            <button
+                              type="button"
+                              className={`crumb-btn ${isLast ? 'active' : ''}`}
+                              onClick={() =>
+                                setSelectedNode({
+                                  folderId: selectedNode.folderId,
+                                  dirPath: targetPath,
+                                })
+                              }
+                            >
+                              {seg}
+                            </button>
+                          </span>
+                        );
+                      })}
+                  </nav>
+
+                  <label
+                    className="subfolder-toggle"
+                    title="选中子目录时，是否同时展示其下嵌套子目录内的文件"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={includeSubfolders}
+                      onChange={(e) => setIncludeSubfolders(e.target.checked)}
+                    />
+                    <span>含子文件夹</span>
+                    {!isSubfolderSelected && (
+                      <span className="subfolder-hint">（根目录含全部）</span>
+                    )}
+                  </label>
+                </div>
+              )}
+
+              {displayedItems.length === 0 ? (
+                <div className="filtered-empty">
+                  {isSearching
+                    ? '当前隔离范围内没有匹配该关键词的 HTML 文件。'
+                    : scopedItems.length === 0
+                      ? '当前目录范围内暂未发现 .html / .htm 文件（或权限失效待重新授权）。'
+                      : '该文件夹直属目录下暂无 HTML 文件（可开启「含子文件夹」或选择子目录查看）。'}
+                </div>
+              ) : isSearching ? (
+                <div className="search-result-list" role="list">
+                  {displayedItems.map((item) => {
+                    const summary = item.description || item.headingsText;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="search-result-row"
+                        role="listitem"
+                        onClick={() => handleOpenFile(item)}
+                      >
+                        <div className="search-result-main">
+                          <div className="search-result-top">
+                            <span className="search-result-title">{item.title}</span>
+                            <span className="file-card-folder-tag">
+                              {item.folderName}
+                            </span>
+                          </div>
+                          <div className="search-result-path" title={item.relativePath}>
+                            {item.relativePath}
+                          </div>
+                          {summary && (
+                            <div className="search-result-desc">{summary}</div>
+                          )}
+                        </div>
+                        <div className="search-result-meta">
+                          <span>{formatDateTime(item.lastModified)}</span>
+                          <span>{formatFileSize(item.size)}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="card-grid">
+                  {displayedItems.map((item) => (
+                    <FileCard key={item.id} item={item} onOpen={handleOpenFile} />
+                  ))}
+                </div>
+              )}
+            </main>
           </div>
-
-          {filteredItems.length === 0 ? (
-            <div className="filtered-empty">
-              {items.length === 0
-                ? '已授权目录内暂未发现 .html / .htm 文件（或权限失效待重新授权）。'
-                : '没有匹配当前搜索关键词的 HTML 文件，试试其他标题词。'}
-            </div>
-          ) : settings.libraryViewMode === 'tree' ? (
-            <TreeView
-              tree={directoryTree}
-              expandedPaths={effectiveExpandedPaths}
-              activePreset={expandPreset}
-              isSearching={isSearching}
-              showFolderTag={folders.length > 1}
-              onToggleFolder={handleToggleFolderNode}
-              onExpandToDepth={handleExpandToDepth}
-              onOpenFile={handleOpenFile}
-            />
-          ) : (
-            <div className="card-grid">
-              {filteredItems.map((item) => (
-                <FileCard key={item.id} item={item} onOpen={handleOpenFile} />
-              ))}
-            </div>
-          )}
         </>
       )}
+
       {previewIndex >= 0 && (
         <PreviewModal
-          items={navigableItems}
+          items={displayedItems}
           currentIndex={previewIndex}
           folders={folders}
           onNavigate={handleNavigatePreview}
