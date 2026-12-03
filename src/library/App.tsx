@@ -23,16 +23,24 @@ import {
 import {
   DEFAULT_SETTINGS,
   type IndexedHtmlItem,
+  type LibraryViewMode,
   type RecentItem,
   type Settings,
   type SortMode,
   type StoredFolder,
 } from '../shared/types';
+import {
+  buildDirectoryTree,
+  collectAllFolderPaths,
+  getExpandedPathsForDepth,
+  sortIndexedItems,
+} from '../shared/tree';
 import { EmptyState } from './components/EmptyState';
 import { FileCard } from './components/FileCard';
 import { FolderBar, type FolderStatusItem } from './components/FolderBar';
 import { RecentStrip } from './components/RecentStrip';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { TreeView, type ExpandPreset } from './components/TreeView';
 
 export default function App() {
   const [folders, setFolders] = useState<StoredFolder[]>([]);
@@ -49,6 +57,10 @@ export default function App() {
   const [indexing, setIndexing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+
+  const [expandPreset, setExpandPreset] = useState<ExpandPreset>('all');
+  const [userExpandedPaths, setUserExpandedPaths] = useState<Set<string>>(() => new Set());
+  const [searchToggledPaths, setSearchToggledPaths] = useState<Set<string>>(() => new Set());
 
   const refreshPermissions = useCallback(async (targetFolders: StoredFolder[]) => {
     const map: Record<string, PermissionState> = {};
@@ -297,14 +309,71 @@ export default function App() {
       );
     });
 
-    const sorted = [...list];
-    sorted.sort((a, b) => {
-      if (sortMode === 'modified-desc') return b.lastModified - a.lastModified;
-      if (sortMode === 'modified-asc') return a.lastModified - b.lastModified;
-      return a.title.localeCompare(b.title, 'zh-CN');
-    });
-    return sorted;
+    return sortIndexedItems(list, sortMode);
   }, [items, searchQuery, sortMode, selectedFolderId]);
+
+  const isSearching = searchQuery.trim().length > 0;
+
+  const directoryTree = useMemo(() => {
+    return buildDirectoryTree(filteredItems, sortMode);
+  }, [filteredItems, sortMode]);
+
+  // Keep userExpandedPaths synced with preset when not customized and not searching
+  useEffect(() => {
+    if (isSearching || expandPreset === 'custom') return;
+    const depth = expandPreset === 'all' ? Infinity : expandPreset;
+    setUserExpandedPaths(getExpandedPathsForDepth(directoryTree, depth));
+  }, [directoryTree, expandPreset, isSearching]);
+
+  // Reset per-search manual toggles whenever the search query changes
+  useEffect(() => {
+    setSearchToggledPaths(new Set());
+  }, [searchQuery]);
+
+  const effectiveExpandedPaths = useMemo(() => {
+    if (isSearching) {
+      const autoExpanded = collectAllFolderPaths(directoryTree);
+      if (searchToggledPaths.size === 0) return autoExpanded;
+      const next = new Set(autoExpanded);
+      for (const p of searchToggledPaths) {
+        if (next.has(p)) next.delete(p);
+        else next.add(p);
+      }
+      return next;
+    }
+    return userExpandedPaths;
+  }, [isSearching, directoryTree, searchToggledPaths, userExpandedPaths]);
+
+  const handleToggleFolderNode = (path: string) => {
+    if (isSearching) {
+      setSearchToggledPaths((prev) => {
+        const next = new Set(prev);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
+        return next;
+      });
+      return;
+    }
+
+    setExpandPreset('custom');
+    setUserExpandedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const handleExpandToDepth = (depth: 0 | 1 | 2 | 3 | 'all') => {
+    setExpandPreset(depth);
+    const maxDepth = depth === 'all' ? Infinity : depth;
+    setUserExpandedPaths(getExpandedPathsForDepth(directoryTree, maxDepth));
+  };
+
+  const handleSwitchViewMode = (mode: LibraryViewMode) => {
+    if (settings.libraryViewMode === mode) return;
+    void handleUpdateSettings({ libraryViewMode: mode });
+  };
 
   return (
     <div className="lib-shell">
@@ -431,6 +500,27 @@ export default function App() {
               <option value="title-asc">按标题 A–Z</option>
             </select>
 
+            <div className="view-switch" role="group" aria-label="视图模式">
+              <button
+                type="button"
+                className={`view-switch-btn ${
+                  settings.libraryViewMode === 'flat' ? 'active' : ''
+                }`}
+                onClick={() => handleSwitchViewMode('flat')}
+              >
+                平铺
+              </button>
+              <button
+                type="button"
+                className={`view-switch-btn ${
+                  settings.libraryViewMode === 'tree' ? 'active' : ''
+                }`}
+                onClick={() => handleSwitchViewMode('tree')}
+              >
+                层级
+              </button>
+            </div>
+
             <span className="toolbar-count">
               共 {filteredItems.length} 个文件
               {items.length !== filteredItems.length ? `（总计 ${items.length}）` : ''}
@@ -443,6 +533,17 @@ export default function App() {
                 ? '已授权目录内暂未发现 .html / .htm 文件（或权限失效待重新授权）。'
                 : '没有匹配当前搜索关键词的 HTML 文件，试试其他标题词。'}
             </div>
+          ) : settings.libraryViewMode === 'tree' ? (
+            <TreeView
+              tree={directoryTree}
+              expandedPaths={effectiveExpandedPaths}
+              activePreset={expandPreset}
+              isSearching={isSearching}
+              showFolderTag={folders.length > 1}
+              onToggleFolder={handleToggleFolderNode}
+              onExpandToDepth={handleExpandToDepth}
+              onOpenFile={handleOpenFile}
+            />
           ) : (
             <div className="card-grid">
               {filteredItems.map((item) => (

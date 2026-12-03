@@ -1,11 +1,18 @@
+export type LibraryViewMode = 'flat' | 'tree';
+export type FileClickBehavior = 'modal' | 'new-tab';
+
 export interface Settings {
   autoInjectOutline: boolean;
   defaultExpanded: boolean;
+  libraryViewMode: LibraryViewMode;
+  fileClickBehavior: FileClickBehavior;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   autoInjectOutline: true,
   defaultExpanded: true,
+  libraryViewMode: 'flat',
+  fileClickBehavior: 'modal',
 };
 
 export interface RecentItem {

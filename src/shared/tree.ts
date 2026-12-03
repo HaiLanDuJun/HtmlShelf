@@ -1,0 +1,159 @@
+import type { IndexedHtmlItem, SortMode } from './types';
+
+export interface DirectoryTreeNode {
+  /** Normalized folder path relative to root ("" for root, "a", "a/b", ...). */
+  path: string;
+  /** Segment display name ("" for root). */
+  name: string;
+  /** 0 for root, 1 for first-level folder, 2 for second-level, etc. */
+  depth: number;
+  folders: DirectoryTreeNode[];
+  files: IndexedHtmlItem[];
+  /** Total recursive file count contained within this node. */
+  fileCount: number;
+}
+
+export function sortIndexedItems(
+  items: IndexedHtmlItem[],
+  sortMode: SortMode
+): IndexedHtmlItem[] {
+  const sorted = [...items];
+  sorted.sort((a, b) => {
+    if (sortMode === 'modified-desc') return b.lastModified - a.lastModified;
+    if (sortMode === 'modified-asc') return a.lastModified - b.lastModified;
+    return a.title.localeCompare(b.title, 'zh-CN');
+  });
+  return sorted;
+}
+
+interface MutableTreeNode {
+  path: string;
+  name: string;
+  depth: number;
+  folderMap: Map<string, MutableTreeNode>;
+  files: IndexedHtmlItem[];
+}
+
+function finalizeNode(
+  node: MutableTreeNode,
+  sortMode: SortMode
+): DirectoryTreeNode {
+  const sortedFolders = Array.from(node.folderMap.values())
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+    .map((child) => finalizeNode(child, sortMode));
+
+  const sortedFiles = sortIndexedItems(node.files, sortMode);
+  const childCount = sortedFolders.reduce((sum, f) => sum + f.fileCount, 0);
+
+  return {
+    path: node.path,
+    name: node.name,
+    depth: node.depth,
+    folders: sortedFolders,
+    files: sortedFiles,
+    fileCount: sortedFiles.length + childCount,
+  };
+}
+
+/**
+ * Build a directory tree from indexed items' relative paths.
+ * Root-level files are attached directly to root.files.
+ * Sorting is applied to files inside every folder node independently.
+ */
+export function buildDirectoryTree(
+  items: IndexedHtmlItem[],
+  sortMode: SortMode = 'modified-desc'
+): DirectoryTreeNode {
+  const root: MutableTreeNode = {
+    path: '',
+    name: '',
+    depth: 0,
+    folderMap: new Map(),
+    files: [],
+  };
+
+  for (const item of items) {
+    const segments = item.relativePath
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter(Boolean);
+
+    if (segments.length <= 1) {
+      root.files.push(item);
+      continue;
+    }
+
+    let current = root;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const seg = segments[i];
+      let child = current.folderMap.get(seg);
+      if (!child) {
+        const nextPath = current.path ? `${current.path}/${seg}` : seg;
+        child = {
+          path: nextPath,
+          name: seg,
+          depth: i + 1,
+          folderMap: new Map(),
+          files: [],
+        };
+        current.folderMap.set(seg, child);
+      }
+      current = child;
+    }
+
+    current.files.push(item);
+  }
+
+  return finalizeNode(root, sortMode);
+}
+
+/**
+ * Compute the set of folder paths that should be expanded when expanding
+ * down to `maxDepth` levels (0 = collapse all, 1 = level 1, ..., Infinity = expand all).
+ *
+ * Note: expanding down to level N opens folders whose depth <= N so their
+ * direct children (including folders at depth N+1 and files inside level N)
+ * are visible;Wait — specifically:
+ * - depth 0 ("全部收起"): no folders expanded -> only top-level folders (collapsed) & root files visible.
+ * - depth 1 ("展开到第 1 层"): depth === 1 folders expanded -> level 1 folder contents & level 2 collapsed headers visible.
+ * - depth 2 ("展开到第 2 层"): depth <= 2 folders expanded.
+ * - depth 3 ("展开到第 3 层"): depth <= 3 folders expanded.
+ * - Infinity ("全部展开"): all folders expanded.
+ */
+export function getExpandedPathsForDepth(
+  root: DirectoryTreeNode,
+  maxDepth: number
+): Set<string> {
+  const expanded = new Set<string>();
+  if (maxDepth <= 0) return expanded;
+
+  function visit(node: DirectoryTreeNode): void {
+    for (const child of node.folders) {
+      if (child.depth <= maxDepth) {
+        expanded.add(child.path);
+        visit(child);
+      }
+    }
+  }
+
+  visit(root);
+  return expanded;
+}
+
+/**
+ * Collect all folder paths in the tree (used to auto-expand all matched ancestor folders).
+ */
+export function collectAllFolderPaths(root: DirectoryTreeNode): Set<string> {
+  return getExpandedPathsForDepth(root, Infinity);
+}
+
+/**
+ * Flatten files in visual top-to-bottom tree order (direct files first, then child folders).
+ */
+export function flattenTreeFiles(root: DirectoryTreeNode): IndexedHtmlItem[] {
+  const out: IndexedHtmlItem[] = [...root.files];
+  for (const child of root.folders) {
+    out.push(...flattenTreeFiles(child));
+  }
+  return out;
+}
