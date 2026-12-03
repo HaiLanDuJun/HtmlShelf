@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "HtmlShelf",
   "version": "0.1.0",
-  "description": "AI 生成 HTML 产物的本地管理器与大纲助手",
+  "default_locale": "en",
+  "description": "__MSG_appDescription__",
   "permissions": [
     "storage",
     "unlimitedStorage"

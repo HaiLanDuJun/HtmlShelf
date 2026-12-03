@@ -1,3 +1,4 @@
+import { t, type Language } from './i18n';
 import { extractHtmlMetadata } from './metadata';
 import type { IndexedHtmlItem, StoredFolder } from './types';
 
@@ -73,10 +74,13 @@ async function scanDirectoryRecursive(
   }
 }
 
-export async function indexFolder(folder: StoredFolder): Promise<IndexedHtmlItem[]> {
+export async function indexFolder(
+  folder: StoredFolder,
+  lang: Language = 'en'
+): Promise<IndexedHtmlItem[]> {
   const permission = await checkFolderPermission(folder.handle);
   if (permission !== 'granted') {
-    throw new Error(`文件夹「${folder.name}」读取权限已失效，请点击“重新授权”。`);
+    throw new Error(t(lang, 'error.folderPermExpired', { name: folder.name }));
   }
 
   const results: IndexedHtmlItem[] = [];
@@ -86,19 +90,20 @@ export async function indexFolder(folder: StoredFolder): Promise<IndexedHtmlItem
 
 export async function resolveIndexedFile(
   folderHandle: FileSystemDirectoryHandle,
-  relativePath: string
+  relativePath: string,
+  lang: Language = 'en'
 ): Promise<File> {
   let permission = await checkFolderPermission(folderHandle);
   if (permission !== 'granted') {
     permission = await requestFolderPermission(folderHandle);
   }
   if (permission !== 'granted') {
-    throw new Error('未获得文件夹读取权限，请先在文件夹卡片上点击“重新授权”。');
+    throw new Error(t(lang, 'error.noReadPerm'));
   }
 
   const segments = relativePath.split('/').filter(Boolean);
   if (segments.length === 0) {
-    throw new Error('无效的相对路径。');
+    throw new Error(t(lang, 'error.invalidRelPath'));
   }
 
   let currentDir: FileSystemDirectoryHandle = folderHandle;
@@ -113,17 +118,19 @@ export async function resolveIndexedFile(
 
 export async function createIndexedFileObjectUrl(
   folderHandle: FileSystemDirectoryHandle,
-  relativePath: string
+  relativePath: string,
+  lang: Language = 'en'
 ): Promise<string> {
-  const file = await resolveIndexedFile(folderHandle, relativePath);
+  const file = await resolveIndexedFile(folderHandle, relativePath, lang);
   return URL.createObjectURL(file);
 }
 
 export async function openIndexedFile(
   folderHandle: FileSystemDirectoryHandle,
-  relativePath: string
+  relativePath: string,
+  lang: Language = 'en'
 ): Promise<void> {
-  const objectUrl = await createIndexedFileObjectUrl(folderHandle, relativePath);
+  const objectUrl = await createIndexedFileObjectUrl(folderHandle, relativePath, lang);
 
   if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
     await chrome.tabs.create({ url: objectUrl });

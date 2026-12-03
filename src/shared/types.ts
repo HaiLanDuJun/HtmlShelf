@@ -1,3 +1,4 @@
+export type Language = 'zh-CN' | 'en';
 export type FileClickBehavior = 'modal' | 'new-tab';
 
 export interface Settings {
@@ -6,6 +7,7 @@ export interface Settings {
   fileClickBehavior: FileClickBehavior;
   isolatedFolderId: string;
   sidebarCollapsed: boolean;
+  language: Language;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -14,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fileClickBehavior: 'modal',
   isolatedFolderId: 'all',
   sidebarCollapsed: false,
+  language: 'en',
 };
 
 export interface RecentItem {

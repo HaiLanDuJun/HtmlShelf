@@ -1,3 +1,4 @@
+import { detectBrowserLanguage } from './i18n';
 import { DEFAULT_SETTINGS, type RecentItem, type Settings } from './types';
 import { MAX_RECENT_ITEMS, upsertRecentItem } from './recent';
 
@@ -11,8 +12,9 @@ function hasChromeStorage(): boolean {
 }
 
 export async function getSettings(): Promise<Settings> {
+  const defaultLanguage = detectBrowserLanguage();
   if (!hasChromeStorage()) {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, language: defaultLanguage };
   }
   const result = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
   const raw = result[STORAGE_KEYS.SETTINGS] as Partial<Settings> | undefined;
@@ -31,6 +33,10 @@ export async function getSettings(): Promise<Settings> {
       typeof raw?.sidebarCollapsed === 'boolean'
         ? raw.sidebarCollapsed
         : DEFAULT_SETTINGS.sidebarCollapsed,
+    language:
+      raw?.language === 'zh-CN' || raw?.language === 'en'
+        ? raw.language
+        : defaultLanguage,
   };
 }
 
@@ -42,6 +48,7 @@ export async function saveSettings(partial: Partial<Settings>): Promise<Settings
     fileClickBehavior: partial.fileClickBehavior ?? current.fileClickBehavior,
     isolatedFolderId: partial.isolatedFolderId ?? current.isolatedFolderId,
     sidebarCollapsed: partial.sidebarCollapsed ?? current.sidebarCollapsed,
+    language: partial.language ?? current.language,
   };
   if (hasChromeStorage()) {
     await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: next });

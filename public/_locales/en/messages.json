@@ -1,0 +1,6 @@
+{
+  "appDescription": {
+    "message": "Local manager and outline helper for AI-generated HTML artifacts",
+    "description": "Extension description displayed in browser extension manager"
+  }
+}

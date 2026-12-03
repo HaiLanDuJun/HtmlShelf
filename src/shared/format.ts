@@ -1,36 +1,72 @@
-export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let value = bytes / 1024;
+import { t, type Language } from './i18n';
+
+const SIZE_UNITS: readonly Intl.NumberFormatOptions['unit'][] = [
+  'byte',
+  'kilobyte',
+  'megabyte',
+  'gigabyte',
+];
+
+export function formatFileSize(bytes: number, lang: Language = 'en'): string {
+  const safeBytes = !Number.isFinite(bytes) || bytes < 0 ? 0 : bytes;
+  let value = safeBytes;
   let unitIdx = 0;
-  while (value >= 1024 && unitIdx < units.length - 1) {
+  while (value >= 1024 && unitIdx < SIZE_UNITS.length - 1) {
     value /= 1024;
     unitIdx++;
   }
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIdx]}`;
+
+  const maxFractionDigits = unitIdx === 0 || value >= 100 ? 0 : 1;
+  return new Intl.NumberFormat(lang, {
+    style: 'unit',
+    unit: SIZE_UNITS[unitIdx],
+    unitDisplay: 'short',
+    maximumFractionDigits: maxFractionDigits,
+  }).format(value);
 }
 
-export function formatDateTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '未知时间';
-  const date = new Date(timestamp);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${d} ${hh}:${mm}`;
+export function formatDateTime(timestamp: number, lang: Language = 'en'): string {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return t(lang, 'common.unknownTime');
+  }
+  return new Intl.DateTimeFormat(lang, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(timestamp));
 }
 
-export function formatRelativeTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '从未';
+export function formatRelativeTime(timestamp: number, lang: Language = 'en'): string {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return t(lang, 'common.never');
+  }
   const diffSec = Math.floor((Date.now() - timestamp) / 1000);
-  if (diffSec < 60) return '刚刚';
+  if (diffSec < 60) {
+    return t(lang, 'common.justNow');
+  }
+
+  const rtf = new Intl.RelativeTimeFormat(lang, {
+    numeric: 'auto',
+    style: 'short',
+  });
+
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
+  if (diffMin < 60) {
+    return rtf.format(-diffMin, 'minute');
+  }
+
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小时前`;
+  if (diffHour < 24) {
+    return rtf.format(-diffHour, 'hour');
+  }
+
   const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 7) return `${diffDay} 天前`;
-  return formatDateTime(timestamp);
+  if (diffDay < 7) {
+    return rtf.format(-diffDay, 'day');
+  }
+
+  return formatDateTime(timestamp, lang);
 }

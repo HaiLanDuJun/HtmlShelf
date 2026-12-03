@@ -32,6 +32,28 @@ if (!manifest.name || typeof manifest.name !== 'string') {
 if (!manifest.version || typeof manifest.version !== 'string') {
   fail('Missing valid manifest.version');
 }
+if (manifest.default_locale !== 'en') {
+  fail(`Expected manifest.default_locale === "en", got ${manifest.default_locale}`);
+}
+if (manifest.description !== '__MSG_appDescription__') {
+  fail(`Expected manifest.description === "__MSG_appDescription__", got ${manifest.description}`);
+}
+
+for (const loc of ['en', 'zh_CN']) {
+  const msgPath = resolve(distDir, `_locales/${loc}/messages.json`);
+  if (!existsSync(msgPath)) {
+    fail(`Missing locale messages file: ${msgPath}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(msgPath, 'utf8'));
+  } catch (err) {
+    fail(`Invalid JSON in ${msgPath}: ${err.message}`);
+  }
+  if (!parsed?.appDescription?.message) {
+    fail(`Missing appDescription.message in ${msgPath}`);
+  }
+}
 
 const perms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
 for (const requiredPerm of ['storage', 'unlimitedStorage']) {
