@@ -1,4 +1,4 @@
-import type { IndexedHtmlItem, SortMode } from './types';
+import type { IndexedHtmlItem, SortMode, StoredFolder } from './types';
 
 export interface DirectoryTreeNode {
   /** Normalized folder path relative to root ("" for root, "a", "a/b", ...). */
@@ -156,4 +156,143 @@ export function flattenTreeFiles(root: DirectoryTreeNode): IndexedHtmlItem[] {
     out.push(...flattenTreeFiles(child));
   }
   return out;
+}
+
+export interface AuthorizedFolderTree {
+  folderId: string;
+  folderName: string;
+  nodeKey: string;
+  root: DirectoryTreeNode;
+  fileCount: number;
+}
+
+export interface DirectorySelection {
+  folderId: string;
+  /** Empty string "" represents the authorized folder root itself. */
+  dirPath: string;
+}
+
+export function makeTreeNodeKey(folderId: string, dirPath: string): string {
+  return `${folderId}::${dirPath}`;
+}
+
+export function getParentDirPath(relativePath: string): string {
+  const segments = relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (segments.length <= 1) return '';
+  return segments.slice(0, -1).join('/');
+}
+
+/**
+ * Group indexed items by authorized folder and build a separate directory tree
+ * under each authorized root folder.
+ */
+export function buildFolderGroupedTrees(
+  folders: Pick<StoredFolder, 'id' | 'name'>[],
+  items: IndexedHtmlItem[],
+  sortMode: SortMode = 'modified-desc'
+): AuthorizedFolderTree[] {
+  const grouped = new Map<string, IndexedHtmlItem[]>();
+  for (const folder of folders) {
+    grouped.set(folder.id, []);
+  }
+  for (const item of items) {
+    const bucket = grouped.get(item.folderId);
+    if (bucket) {
+      bucket.push(item);
+    }
+  }
+
+  return folders.map((folder) => {
+    const folderItems = grouped.get(folder.id) ?? [];
+    const root = buildDirectoryTree(folderItems, sortMode);
+    return {
+      folderId: folder.id,
+      folderName: folder.name,
+      nodeKey: makeTreeNodeKey(folder.id, ''),
+      root,
+      fileCount: root.fileCount,
+    };
+  });
+}
+
+/**
+ * Compute namespaced expanded node keys across authorized folder trees:
+ * - 0: collapse all (including root folders)
+ * - 1: expand authorized roots so level-1 subfolders are visible
+ * - 2: expand down to level-1 subfolders (showing level-2 subfolders)
+ * - 3: expand down to level-2 subfolders (showing level-3 subfolders)
+ * - Infinity: expand all folders
+ */
+export function getGroupedExpandedKeysForDepth(
+  trees: AuthorizedFolderTree[],
+  maxDepth: number
+): Set<string> {
+  const expanded = new Set<string>();
+  if (maxDepth <= 0) return expanded;
+
+  for (const tree of trees) {
+    expanded.add(tree.nodeKey);
+    const subPaths = getExpandedPathsForDepth(tree.root, maxDepth - 1);
+    for (const p of subPaths) {
+      expanded.add(makeTreeNodeKey(tree.folderId, p));
+    }
+  }
+
+  return expanded;
+}
+
+/**
+ * Filter files for the right-hand pane given an active tree directory selection
+ * and the "include subfolders" toggle.
+ */
+export function filterFilesByDirectory(
+  items: IndexedHtmlItem[],
+  selection: DirectorySelection | null,
+  includeSubfolders: boolean,
+  sortMode: SortMode = 'modified-desc'
+): IndexedHtmlItem[] {
+  if (!selection) {
+    return sortIndexedItems(items, sortMode);
+  }
+
+  const inFolder = items.filter((item) => item.folderId === selection.folderId);
+  if (!selection.dirPath) {
+    return sortIndexedItems(inFolder, sortMode);
+  }
+
+  const targetDir = selection.dirPath;
+  const matched = inFolder.filter((item) => {
+    const parent = getParentDirPath(item.relativePath);
+    if (includeSubfolders) {
+      return parent === targetDir || parent.startsWith(`${targetDir}/`);
+    }
+    return parent === targetDir;
+  });
+
+  return sortIndexedItems(matched, sortMode);
+}
+
+/**
+ * Search files within the active isolation scope ("all" or a specific folderId)
+ * matching title or h1-h3 headingsText.
+ */
+export function searchItemsInScope(
+  items: IndexedHtmlItem[],
+  isolatedFolderId: string,
+  query: string,
+  sortMode: SortMode = 'modified-desc'
+): IndexedHtmlItem[] {
+  const q = query.trim().toLowerCase();
+  const matched = items.filter((item) => {
+    if (isolatedFolderId !== 'all' && item.folderId !== isolatedFolderId) {
+      return false;
+    }
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.headingsText.toLowerCase().includes(q)
+    );
+  });
+
+  return sortIndexedItems(matched, sortMode);
 }

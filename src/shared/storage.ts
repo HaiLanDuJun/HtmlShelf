@@ -19,14 +19,18 @@ export async function getSettings(): Promise<Settings> {
   return {
     autoInjectOutline: raw?.autoInjectOutline ?? DEFAULT_SETTINGS.autoInjectOutline,
     defaultExpanded: raw?.defaultExpanded ?? DEFAULT_SETTINGS.defaultExpanded,
-    libraryViewMode:
-      raw?.libraryViewMode === 'tree' || raw?.libraryViewMode === 'flat'
-        ? raw.libraryViewMode
-        : DEFAULT_SETTINGS.libraryViewMode,
     fileClickBehavior:
       raw?.fileClickBehavior === 'new-tab' || raw?.fileClickBehavior === 'modal'
         ? raw.fileClickBehavior
         : DEFAULT_SETTINGS.fileClickBehavior,
+    isolatedFolderId:
+      typeof raw?.isolatedFolderId === 'string' && raw.isolatedFolderId.length > 0
+        ? raw.isolatedFolderId
+        : DEFAULT_SETTINGS.isolatedFolderId,
+    sidebarCollapsed:
+      typeof raw?.sidebarCollapsed === 'boolean'
+        ? raw.sidebarCollapsed
+        : DEFAULT_SETTINGS.sidebarCollapsed,
   };
 }
 
@@ -35,8 +39,9 @@ export async function saveSettings(partial: Partial<Settings>): Promise<Settings
   const next: Settings = {
     autoInjectOutline: partial.autoInjectOutline ?? current.autoInjectOutline,
     defaultExpanded: partial.defaultExpanded ?? current.defaultExpanded,
-    libraryViewMode: partial.libraryViewMode ?? current.libraryViewMode,
     fileClickBehavior: partial.fileClickBehavior ?? current.fileClickBehavior,
+    isolatedFolderId: partial.isolatedFolderId ?? current.isolatedFolderId,
+    sidebarCollapsed: partial.sidebarCollapsed ?? current.sidebarCollapsed,
   };
   if (hasChromeStorage()) {
     await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: next });
