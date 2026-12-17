@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HtmlShelf — Reserved</title>
+  <meta name="description" content="HtmlShelf: A local-first shelf for organizing, outlining, and revisiting HTML artifacts." />
+  <link rel="icon" type="image/jpeg" href="./icon.jpg" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1320;
+      --card: #111c2e;
+      --border: #23344d;
+      --text: #e6eef8;
+      --muted: #93a4bd;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #15253e 0%, var(--bg) 65%);
+      color: var(--text);
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .brand img {
+      width: 64px;
+      height: 64px;
+      border-radius: 14px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      line-height: 1.2;
+    }
+    .lead {
+      margin: 0 0 20px;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 15px;
+    }
+    .contact {
+      display: inline-block;
+      margin-bottom: 24px;
+      font-size: 14px;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .contact:hover { text-decoration: underline; }
+    form {
+      display: grid;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+    }
+    form h2 {
+      margin: 0 0 4px;
+      font-size: 15px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1320;
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+    }
+    button {
+      margin-top: 4px;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #061320;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .status {
+      margin: 4px 0 0;
+      font-size: 13px;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body data-sitesea-api="https://api-test.findmychinesezodiac.com" data-sitesea-key="">
+  <main class="card">
+    <div class="brand">
+      <img src="./icon.jpg" alt="HtmlShelf icon" width="64" height="64" />
+      <div>
+        <span class="badge">Reserved · htmlshelf.com</span>
+        <h1>HtmlShelf</h1>
+      </div>
+    </div>
+    <p class="lead">A local-first shelf for organizing, outlining, and revisiting HTML artifacts.</p>
+    <a class="contact" href="mailto:contact@htmlshelf.com">contact@htmlshelf.com</a>
+
+    <form id="feedbackForm">
+      <h2>Send Feedback</h2>
+      <input type="text" name="name" required placeholder="Your name" />
+      <input type="email" name="email" required placeholder="your@email.com" />
+      <textarea name="message" rows="3" required placeholder="Share feedback or early access interest..."></textarea>
+      <button type="submit" id="submitBtn">Submit</button>
+      <p class="status" id="statusText"></p>
+    </form>
+  </main>
+
+  <script>
+    (function () {
+      var body = document.body;
+      var apiBase = (window.SITESEA_API_URL || body.dataset.siteseaApi || '').replace(/\/+$/, '');
+      var appKey = window.SITESEA_APP_KEY || body.dataset.siteseaKey || '';
+      function headers() {
+        var h = { 'Content-Type': 'application/json' };
+        if (appKey) h['x-app-key'] = appKey;
+        return h;
+      }
+      function track(eventType, eventData) {
+        if (!apiBase) return;
+        fetch(apiBase + '/api/events', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ eventType: eventType, eventData: eventData || {} })
+        }).catch(function () {});
+      }
+      track('page_view', { site: 'htmlshelf', path: location.pathname });
+
+      var form = document.getElementById('feedbackForm');
+      var btn = document.getElementById('submitBtn');
+      var statusText = document.getElementById('statusText');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!apiBase) return;
+        btn.disabled = true;
+        statusText.textContent = 'Sending...';
+        var fd = new FormData(form);
+        fetch(apiBase + '/api/feedback', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            name: fd.get('name'),
+            email: fd.get('email'),
+            subject: 'HtmlShelf Reserved Page Feedback',
+            message: fd.get('message'),
+            sourcePage: location.pathname
+          })
+        })
+          .then(function (r) {
+            if (r.ok) {
+              statusText.textContent = 'Submitted. Thank you!';
+              statusText.style.color = '#34d399';
+              track('feedback_submitted', { site: 'htmlshelf' });
+              form.reset();
+            } else {
+              statusText.textContent = 'Failed to submit. Please email contact@htmlshelf.com.';
+              statusText.style.color = '#f87171';
+            }
+          })
+          .catch(function () {
+            statusText.textContent = 'Network error. Please email contact@htmlshelf.com.';
+            statusText.style.color = '#f87171';
+          })
+          .finally(function () { btn.disabled = false; });
+      });
+    })();
+  </script>
+</body>
+</html>
