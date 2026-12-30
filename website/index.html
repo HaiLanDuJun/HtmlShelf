@@ -84,6 +84,7 @@
   .s7{background:#134e4a;height:158px}.s8{background:#713f12;height:176px;transform:rotate(4deg);transform-origin:bottom left}
   .s8:hover{transform:rotate(0) translateY(-7px)}
   .shelf-foot{display:flex;gap:18px;flex-wrap:wrap;padding-top:14px;font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+  .clay-video{display:block;width:100%;height:auto;border-radius:12px;background:#f6f1e7}
 
   /* bento features */
   section{padding:56px 0 8px}
@@ -152,10 +153,12 @@
     <span class="cta-note">no uploads · no accounts · no analytics</span>
   </div>
 
-  <div class="shelf" aria-hidden="true">
+  <div class="shelf">
     <div class="shelf-head"><b>Your shelf</b><span class="search">⌕ search titles &amp; headings…</span></div>
-    <div class="spines">
-      <div class="spine s1">launch-plan.html</div><div class="spine s2">q3-review-report.html</div>
+    <video class="clay-video" autoplay muted loop playsinline preload="metadata" poster="./clay-shelf-poster.jpg" aria-label="Clay book spines hopping on a shelf, one smiling and blinking">
+      <source src="./clay-shelf-loop.webm" type="video/webm" />
+      <source src="./clay-shelf-loop.mp4" type="video/mp4" />
+    </video>
       <div class="spine s3">dashboard-v2.html</div><div class="spine s4">spec-auth-flow.html</div>
       <div class="spine s5">prototype.html</div><div class="spine s6">weekly-brief.html</div>
       <div class="spine s7">pricing-model.html</div><div class="spine s8">untitled-3.html</div>
