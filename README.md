@@ -83,6 +83,8 @@ pnpm test        # run unit tests (Vitest)
 npx tsc --noEmit # type check
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, invariants, and PR checks.
+
 ## Roadmap
 
 - [ ] Chrome Web Store & Edge Add-ons release
