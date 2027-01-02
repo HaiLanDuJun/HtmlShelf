@@ -83,7 +83,7 @@ pnpm test        # run unit tests (Vitest)
 npx tsc --noEmit # type check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, invariants, and PR checks.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, invariants, and PR checks, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the Manifest V3 runtime surfaces, storage split, and security boundaries.
 
 ## Roadmap
 
@@ -130,6 +130,10 @@ pnpm build
 ### 技术栈
 
 Manifest V3 · TypeScript · Vite · React（扩展页）· 原生 TypeScript 内容脚本 · IndexedDB · Vitest
+
+### 开发与架构
+
+详见 [CONTRIBUTING.md](CONTRIBUTING.md)（目录结构、校验命令与设计约束）与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（Manifest V3 运行面、本地存储划分与安全边界）。
 
 ### 路线图
 
